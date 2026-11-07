@@ -338,6 +338,11 @@ public class DesktopApp {
         window.windowFlags()
     }
 
+    /** Keeps the owned window above normal application windows when supported. */
+    public func setAlwaysOnTop(onTop: Bool): Unit {
+        window.setAlwaysOnTop(onTop)
+    }
+
     /**
      * Sets the window's resting cursor — the shape shown wherever no control asks for a
      * different one. Applications wanting a themed base pointer (for example a crosshair
