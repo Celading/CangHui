@@ -26,7 +26,9 @@ cuic prepare harmony . --provider /path/to/CangHUI --json
 ```
 
 provider manifest、原生库及框架/provider ABI 契约会进入同一 input digest 与生成回执；
-详细规则见 [Harmony provider SDK 接入](harmony-provider-sdk.zh-CN.md)。
+详细规则见 [Harmony provider SDK 接入](harmony-provider-sdk.zh-CN.md)；
+渲染出口、版本对账与证据分级见
+[HarmonyOS 端到端](harmony-end-to-end.zh-CN.md)。
 
 只接受显式 exact replace 规则，不执行正则、脚本或任意命令。源码、资源、框架模板和 native header 都进入 inputDigest；生成树（不含自身 receipt）进入 outputDigest。相同输入的第二次运行无写入返回原回执；任一侧漂移或无 CangHui receipt 的既有目录都会拒绝覆盖。
 

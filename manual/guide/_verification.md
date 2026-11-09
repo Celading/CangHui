@@ -38,8 +38,15 @@
 ## 仍需按平台验证
 
 - iOS 的完整 CangHui 场景渲染、IME、无障碍、产品应用与正式打包；
-- HarmonyOS/OpenHarmony 的应用宿主、生命周期、打包与设备运行；
 - Windows 与 Linux 的当前宿主运行、动态库布置和发布包；
 - Android 的渲染后端、Activity/NDK 桥和 APK 流程。
+
+HarmonyOS 单独分两栏，避免把“母仓没有 HAP 宿主”读成“整条链路都没做”：
+
+| 范围 | 状态 | 证据位置 |
+|---|---|---|
+| 母框架侧：XComponent ingress C ABI、host 模板、`cuic prepare harmony` 投影 | 已过 source/build 级 | `manual/reference/harmony-end-to-end.zh-CN.md`、`manual/samples/harmony-xcomponent-min/` |
+| provider 侧：SDL3 OHOS 后端、Vulkan/EGL 像素、系统 IME 通路 | 历史设备回执通过（HiVNC 2026-08-23、GeekPDA 2026-08-24）；provider 自记当前 revision `deviceReplay: pending` | `HarmonyHap/CangHUI/proofs/` |
+| 当前 revision 的 HAP 安装/回放/截图 | 未验证 | 本机无 `hdc` 设备；母仓不带 HAP 工程 |
 
 公共布局预览可以提前检查 Compact、Medium、Expanded 下的组合方式，但不能替代上述平台验收。

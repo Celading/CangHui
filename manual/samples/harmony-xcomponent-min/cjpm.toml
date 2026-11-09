@@ -1,0 +1,9 @@
+[package]
+cjc-version = "1.0.5"
+name = "canghui_harmony_min"
+version = "0.1.0"
+output-type = "executable"
+description = "Minimal CangHui Harmony XComponent consumer sample."
+
+[dependencies]
+chui = { path = "../../.." }

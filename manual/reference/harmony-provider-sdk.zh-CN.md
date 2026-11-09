@@ -26,6 +26,8 @@ manifest、框架契约、ArkTS host 模板、C header、Cangjie 投影源和资
 provider 相对结构、带 `inputDigest/outputDigest` 的生成树。
 相同输入可无写入重放；框架、provider 或生成树漂移都会拒绝覆盖。
 
-这条路径闭合的是“应用不 fork CangHui 即可取得确定性 Harmony 构建输入”。产品仍拥有
+这条路径闭合的是“应用不 fork CangHui 即可取得确定性 Harmony 构建输入”。
+端到端时序、版本对账（provider 当前落后母框架 40 个提交）、失败诊断与证据分级见
+[HarmonyOS 端到端](harmony-end-to-end.zh-CN.md)。产品仍拥有
 bundle identity、权限、ArkTS 页面、签名与 HAP 组装；公开 provider pack 也不等同于
 该产品已通过安装、启动、输入、生命周期和真机像素验收。
