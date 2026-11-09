@@ -157,3 +157,33 @@ Receipt: {"protocol":"canghui.harmony-projection/v1", ... ,
 - 不把历史设备回执当作当前 revision 的证明（provider 自己标了 pending）。
 - 不把样本的投影成功写成"已能在鸿蒙 PC 上运行"。
 - 不在没有 receiver 回执的情况下声称设备级完成。
+
+## 不依赖 DevEco 工程打 HAP
+
+`cuic package harmony` 把一个已 staged 的模块目录打成 HAP，每个阶段单独给判定：
+
+```bash
+cuic package harmony [project] \
+  --build <dir> --bundle <bundle.name> --out dist/harmony \
+  [--sign none|debug|material] [--material <file>] [--device <id>] [--json]
+```
+
+- `--build` 里必须有 `module.json`；`ets/`、`libs/`、`resources/`、`resources.index`、`pack.info`
+  存在时一并打包。
+- `--sign none` 只产出 `<short>-all-unsigned.hap`。
+- `--sign debug` 用 OpenHarmony SDK 自带调试材料（`OpenHarmony.p12`、
+  `OpenHarmonyProfileDebug.pem`、`UnsgnedDebugProfileTemplate.json`），签名验证通过时报
+  `verify-app-success`。
+- `--sign material` 从调用方提供的 JSON 读取 `keystoreFile`、`keyAlias`、`keyPwd`、
+  `keystorePwd`、`appCertFile`、`profileFile` 及可选 `signAlg`。
+- `--device` 会执行 `hdc -t <id> install` 并如实记录结果。
+- 命令在产物旁写 `package-receipt.json`，含 HAP 摘要、SDK/工具路径，以及
+  `package`/`sign`/`verify`/`install` 四个阶段各自的判定。
+
+整个流程直接调 SDK 命令行工具（`app_packing_tool.jar`、`hap-sign-tool.jar`、`hdc`），
+不需要 hvigor，也不需要 DevEco 工程。`CANGHUI_OHOS_SDK` 覆盖 SDK 根目录，`JAVA_HOME`
+覆盖 jar 所用的 JVM。
+
+签名信任是设备属性、不是打包属性：商用 HarmonyOS 设备只认华为签发的 profile，所以本地生成的
+OpenHarmony 调试 profile 能本地验签，但 `hdc install` 会以 `fail to verify pkcs7` 失败。
+消费端安装需要 DevEco/AGC 签发的材料；unsigned 与 material 两个阶段不受影响。

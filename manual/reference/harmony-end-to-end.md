@@ -147,3 +147,35 @@ pending; `20260924` matrix refresh recorded `deviceReplay: pending`.
 - `frameCount` is not pixel proof; pixels need a screenshot or a native frame capture.
 - Historical device receipts are not current-revision proof.
 - A successful sample projection is not "runs on HarmonyOS PC".
+
+## Packaging a HAP without a DevEco project
+
+`cuic package harmony` turns one staged module directory into a HAP, with explicit stages and an
+honest verdict per stage:
+
+```bash
+cuic package harmony [project] \
+  --build <dir> --bundle <bundle.name> --out dist/harmony \
+  [--sign none|debug|material] [--material <file>] [--device <id>] [--json]
+```
+
+- `--build` must contain `module.json`; `ets/`, `libs/`, `resources/`, `resources.index` and
+  `pack.info` are packed when present.
+- `--sign none` writes `<short>-all-unsigned.hap` only.
+- `--sign debug` uses the OpenHarmony SDK debug material
+  (`OpenHarmony.p12`, `OpenHarmonyProfileDebug.pem`, `UnsgnedDebugProfileTemplate.json`) and
+  reports `verify-app-success` when the signature verifies.
+- `--sign material` reads `keystoreFile`, `keyAlias`, `keyPwd`, `keystorePwd`, `appCertFile`,
+  `profileFile` and optional `signAlg` from a caller-owned JSON file.
+- `--device` runs `hdc -t <id> install` and records the verdict instead of inventing success.
+- The command writes `package-receipt.json` next to the artifacts with the HAP digests, the SDK
+  and tool paths, and one verdict per stage (`package`, `sign`, `verify`, `install`).
+
+Every step runs the SDK command-line tools directly (`app_packing_tool.jar`, `hap-sign-tool.jar`,
+`hdc`); no hvigor and no DevEco project is required. `CANGHUI_OHOS_SDK` overrides the SDK root, and
+`JAVA_HOME` overrides the JVM used for the jars.
+
+Signing trust is a device property, not a packaging property: a HarmonyOS commercial device only
+accepts Huawei-issued profiles, so a locally generated OpenHarmony debug profile verifies locally
+but fails `hdc install` with `fail to verify pkcs7`. Consumer installs therefore need
+DevEco/AGC-issued material; the unsigned and Material stages are unaffected.

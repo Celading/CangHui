@@ -93,6 +93,9 @@ func runCuicInternal(args: Array<String>, allowProjectScripts: Bool): Int64 {
     }
     if (command == "sdk") { return sourceSdkCommand(args, 2) }
     if (command == "package") {
+        if (args.size > 2 && args[2] == "harmony") {
+            return harmonyPackageCommand(args, 3, frameworkForCurrentCommand())
+        }
         return applicationPackagingCommand(args, 2)
     }
     if (command == "prepare") {
@@ -393,6 +396,7 @@ func helpText(): String {
     "  cuic dependency update [project]\n" +
     "  cuic package plan [macos|windows|linux] [project] [--json]\n" +
     "  cuic package build [macos|windows|linux] [project] [--output <dir>] [--runtime-manifest <file>] [--executable <windows.exe>] [--console] [--harden] [--export-symbol <_name>] [--json]\n" +
+    "  cuic package harmony [project] [--build <dir>] [--bundle <name>] [--out <dir>] [--sign none|debug|material] [--material <file>] [--device <id>] [--json]\n" +
     "  cuic package run [macos] <trusted.app> [-- <app args...>] (no build or SDK environment)\n" +
     "  cuic package installer windows [project] --payload <dir> --entry <app.exe> --output <new-dir> [--mode install|portable] [--engine-bundle <dir>] [--honor-system]\n" +
     "  cuic prnt macos --artifact <trusted.app> [--output <file.png>] [--frames <count>] [--window <semantic-id>] [-- <app args...>]\n" +
