@@ -940,6 +940,16 @@ protected func systemFontCandidatesFor(home: String): Array<String> {
     ]) {
         candidates.add(path)
     }
+    // HarmonyOS keeps its faces under /system/fonts and ships no Linux/macOS font
+    // tree. Without these every HarmonyOS consumer fails text-backend init with
+    // "no usable system or application startup font".
+    for (path in [
+        "/system/fonts/HarmonyOS_Sans_SC.ttf",
+        "/system/fonts/HarmonyOS_Sans.ttf",
+        "/system/fonts/HYQiHeiL3.ttf"
+    ]) {
+        candidates.add(path)
+    }
     candidates.toArray()
 }
 

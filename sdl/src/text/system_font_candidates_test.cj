@@ -8,6 +8,10 @@ func systemFontCandidatesPreferInstalledHarmonyAndCjkMacFaces(): Unit {
     @Expect(candidates[1], "/Users/example/Library/Fonts/HarmonyOS Sans SC.ttf")
     @Expect(candidates[7], "/System/Library/Fonts/Hiragino Sans GB.ttc")
     @Expect(candidates[10], "/System/Library/Fonts/SFNS.ttf")
+    // HarmonyOS exposes no macOS/Linux font tree: its faces must be in the chain.
+    @Expect(candidates.contains("/system/fonts/HarmonyOS_Sans_SC.ttf"), true)
+    @Expect(candidates.contains("/system/fonts/HarmonyOS_Sans.ttf"), true)
+    @Expect(candidates.contains("/system/fonts/HYQiHeiL3.ttf"), true)
 }
 
 @Test
