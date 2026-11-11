@@ -62,11 +62,11 @@ Reconciled `2026-11-12`; every number comes from a file.
 | Item | Value | Source |
 |---|---|---|
 | Framework version | `0.18.0` | `CangHui/cjpm.toml:4` |
-| Framework HEAD at reconciliation | `923407b864e8d8a4d2747d824269005a0e5e7a7e` | `git -C CangHui rev-parse HEAD` |
+| Framework HEAD at reconciliation | `63a04c7` (staging bridge + receipt provenance) | `git -C CangHui rev-parse HEAD` |
 | Provider version | `20260924.1` | `canghui-harmony-provider.env` |
 | Provider HEAD | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |
 | Framework commit pinned by provider | `cf484a5b6d5d48d4f603c536ba498acd073a9ad2` | same file |
-| Gap | **43 commits behind** (cf484a5 is an ancestor) | `git merge-base --is-ancestor` |
+| Gap | **51 commits behind** (cf484a5 is an ancestor of HEAD) | `git log --oneline cf484a5..HEAD | wc -l` |
 | Surface ABI | `canghui.harmony-native-surface/v1` | provider env |
 | Input ABI | `canghui.harmony-pointer/v2` | provider env |
 | Projection protocol | `canghui.harmony-projection/v1` | provider env |
@@ -253,3 +253,25 @@ Signing trust is a device property, not a packaging property: a HarmonyOS commer
 accepts Huawei-issued profiles, so a locally generated OpenHarmony debug profile verifies locally
 but fails `hdc install` with `fail to verify pkcs7`. Consumer installs therefore need
 DevEco/AGC-issued material; the unsigned and Material stages are unaffected.
+
+### Installing your own build for device replay
+
+The Huawei-issued profiles a developer machine already collected under `~/.ohos/config/`
+(`default_<alias>_<hash>.p7b` with the matching `.p12`/`.cer`) each pin a bundle name and a
+device-UDID list, so they can sign your build as long as you adopt that bundle name:
+
+1. `hdc shell bm get --udid`, then decode candidate profiles with
+   `openssl smime -verify -noverify -inform DER -in <profile>.p7b` and pick one whose
+   `bundle-info.bundle-name` you can adopt and whose `debug-info.device-ids` lists the device.
+2. Set that bundle name as `[application].identifier` and stage as usual.
+3. Sign through hvigor rather than `hap-sign-tool`: the keystore passwords sit in an encrypted
+   material cache that `keytool` and `hap-sign-tool` cannot open (`keystore password was
+   incorrect`), while hvigor can. Copy the owning project's `signingConfigs` block into the
+   staged `build-profile.json5`, point the product's `signingConfig` at it, and re-run
+   `assembleHap`; the result is `entry-default-signed.hap`.
+4. `hdc -t <device> install -r entry-default-signed.hap`.
+
+Launching still needs an unlocked screen: in developer mode `aa start` answers
+`10106102 The device screen is locked during the application launch`, and `power-shell wakeup`
+plus `uitest` swipes do not unlock a passcode-protected device. Schedule device replay for a
+session in which the screen is unlocked.

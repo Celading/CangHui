@@ -59,11 +59,11 @@ HarmonyXComponentScene3DHost.refresh()
 | 项 | 值 | 来源 |
 |---|---|---|
 | 母框架版本 | `0.18.0` | `CangHui/cjpm.toml:4` |
-| 母框架 HEAD（对账时） | `923407b864e8d8a4d2747d824269005a0e5e7a7e` | `git -C CangHui rev-parse HEAD` |
+| 母框架 HEAD（对账时） | `63a04c7`（staging 桥接 + 回执溯源） | `git -C CangHui rev-parse HEAD` |
 | provider 版本 | `20260924.1` | `canghui-harmony-provider.env` |
 | provider HEAD（对账时） | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |
 | provider 钉的母框架 commit | `cf484a5b6d5d48d4f603c536ba498acd073a9ad2` | 同上 |
-| 与母框架 HEAD 的差距 | **落后 43 个提交**（cf484a5 是 923407b 的祖先） | `git merge-base --is-ancestor` + `git log cf484a5..HEAD` |
+| 与母框架 HEAD 的差距 | **落后 51 个提交**（cf484a5 是当前 HEAD 的祖先） | `git log --oneline cf484a5..HEAD | wc -l` |
 | surface ABI | `canghui.harmony-native-surface/v1` | provider env |
 | 输入 ABI | `canghui.harmony-pointer/v2` | provider env |
 | 投影协议 | `canghui.harmony-projection/v1` | provider env |
@@ -234,3 +234,23 @@ cuic package harmony [project] \
 签名信任是设备属性、不是打包属性：商用 HarmonyOS 设备只认华为签发的 profile，所以本地生成的
 OpenHarmony 调试 profile 能本地验签，但 `hdc install` 会以 `fail to verify pkcs7` 失败。
 消费端安装需要 DevEco/AGC 签发的材料；unsigned 与 material 两个阶段不受影响。
+
+### 把自己的产物装进设备（回放前必需）
+
+开发机 `~/.ohos/config/` 里那些 `default_<alias>_<hash>.p7b`（配同名 `.p12`/`.cer`）都是
+**华为签发**的 profile，各自钉住一个 bundle name 和一串设备 UDID，所以只要采用它的
+bundle name，就能用它签自己的产物：
+
+1. `hdc shell bm get --udid` 取设备 UDID；用
+   `openssl smime -verify -noverify -inform DER -in <profile>.p7b` 解出候选 profile，
+   挑一个 `bundle-info.bundle-name` 可用、且 `debug-info.device-ids` 含该设备的；
+2. 把该 bundle name 写进 `[application].identifier`，照常 staging；
+3. **用 hvigor 签名，不要自己调 `hap-sign-tool`**：p12 口令在加密 material cache 里，
+   `keytool`/`hap-sign-tool` 打不开（`keystore password was incorrect`），hvigor 能。
+   把该项目 `signingConfigs` 块拷进 staged 的 `build-profile.json5`、给 product 指向它，
+   重跑 `assembleHap`，产出 `entry-default-signed.hap`；
+4. `hdc -t <device> install -r entry-default-signed.hap`。
+
+启动还要求屏幕已解锁：开发者模式下 `aa start` 会返回
+`10106102 The device screen is locked during the application launch`，
+`power-shell wakeup` 与 `uitest` 滑动都解不开带口令的锁屏。设备回放请安排在屏幕解锁的时段。
