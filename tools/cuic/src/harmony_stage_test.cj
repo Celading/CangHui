@@ -1,5 +1,7 @@
 package cuic
 
+import std.fs.{Directory, exists, removeIfExists}
+
 /**
  * Staging contract tests.
  *
@@ -100,4 +102,54 @@ func harmonyStagePngPlaceholderIsAValidPngHeader(): Unit {
     @Expect(bytes[1], UInt8(80))
     @Expect(bytes[2], UInt8(78))
     @Expect(bytes[3], UInt8(71))
+}
+
+@Test
+func harmonyStageCleanupRemovesStaleEntries(): Unit {
+    let root = "/tmp/cuic-harmony-stage-cleanup"
+    resetHarmonyStageDirectory(root)
+    writeHarmonyStageText(joinPath(root, "stale/leftover.txt"), "stale")
+    @Expect(Directory.readFrom(root).size > 0, true)
+    resetHarmonyStageDirectory(root)
+    @Expect(exists(root), true)
+    @Expect(Directory.readFrom(root).isEmpty(), true)
+    removeIfExists(joinPath(root, "stale/leftover.txt"))
+    resetHarmonyStageDirectory(root)
+}
+
+@Test
+func harmonyStageSignModeValidationRejectsUnknownModes(): Unit {
+    @Expect(harmonyStageSignModeValid("none"), true)
+    @Expect(harmonyStageSignModeValid("debug"), true)
+    @Expect(harmonyStageSignModeValid("material"), true)
+    @Expect(harmonyStageSignModeValid("release"), false)
+    @Expect(harmonyStageSignModeValid(""), false)
+    @Expect(harmonyStageSignModeValid("NONE"), false)
+}
+
+@Test
+func harmonyStageReceiptCarriesRequiredFields(): Unit {
+    let root = "/tmp/cuic-harmony-stage-receipt"
+    resetHarmonyStageDirectory(root)
+    let library = joinPath(root, "libdemo.so")
+    let hap = joinPath(root, "demo.hap")
+    writeHarmonyStageText(library, "elf")
+    writeHarmonyStageText(hap, "hap")
+    let closure = HarmonyStageClosure(["\"libc.so:system\""],
+        [HarmonyStageDependency("libSDL3.so", joinPath(root, "libSDL3.so"))], [])
+    let receipt = harmonyStageReceipt(stagingManifest("runHarmonyApp"), "/project", root,
+        "/toolchain", "/provider", "/project/.canghui/generated/harmony/cangjie/src",
+        ["views.cj"], library, hap, "/project/.canghui/generated/harmony/projection.json",
+        closure, "Cangjie Compiler: 1.1.3", ["\"module.json:ok\""],
+        "app_check_tool: pass (1 B)", "none", hap)
+    @Expect(receipt.contains("\"protocol\": \"canghui.harmony-stage/v1\""), true)
+    @Expect(receipt.contains("\"entryFunction\": \"runHarmonyApp\""), true)
+    @Expect(receipt.contains("\"compilerVersion\": \"Cangjie Compiler: 1.1.3\""), true)
+    @Expect(receipt.contains("\"cangjieLibrarySha256\""), true)
+    @Expect(receipt.contains("\"nativeClosure\""), true)
+    @Expect(receipt.contains("\"readback\": [\"module.json:ok\"]"), true)
+    @Expect(receipt.contains("\"appCheck\""), true)
+    @Expect(receipt.contains("\"signMode\": \"none\""), true)
+    @Expect(receipt.contains("\"shippedArtifact\""), true)
+    resetHarmonyStageDirectory(root)
 }

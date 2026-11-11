@@ -25,6 +25,9 @@ struct HarmonyStageOptions {
     var toolchain: String = ""
     var provider: String = ""
     var devEco: String = ""
+    var signMode: String = "none"
+    var materialFile: String = ""
+    var deviceId: String = ""
     var json: Bool = false
 }
 
@@ -51,6 +54,12 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
     let provider = if (options.provider.size == 0) { harmonyStageProvider() } else { options.provider }
     let devEco = if (options.devEco.size == 0) { HARMONY_STAGE_DEFAULT_DEVECO } else { options.devEco }
     validateHarmonyStageInputs(toolchain, provider, devEco)
+    if (!harmonyStageSignModeValid(options.signMode)) {
+        throw CuicError("--sign must be one of none|debug|material, got '${options.signMode}'")
+    }
+    if (options.signMode == "material" && options.materialFile.isEmpty()) {
+        throw CuicError("--sign material requires --material <file>")
+    }
 
     // 1. Materialize the projection (idempotent, receipt-checked by the prepare lane).
     let receiptPath = prepareHarmonyProjection(project, framework, manifest, providerRoot: provider)
@@ -96,10 +105,16 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
         "${manifest.identifier}-${manifest.version}-unsigned.hap")
     File.writeTo(artifact, File.readFrom(built))
 
+    let readback = harmonyStageReadback(artifact, staging)
+    let appCheck = harmonyStageAppCheck(artifact, staging, devEco)
+    let signed = harmonyStageSignIfRequested(options, artifact, staging, manifest)
+    let shipped = if (signed.isEmpty()) { artifact } else { signed }
+
     let receiptFile = joinPath(staging, "harmony-stage-receipt.json")
     let projectionReceiptPath = joinPath(projection, "canghui-harmony-projection-receipt.json")
     let receipt = harmonyStageReceipt(manifest, project, staging, toolchain, provider,
-        cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure, compilerVersion)
+        cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure, compilerVersion,
+        readback, appCheck, options.signMode, shipped)
     writeHarmonyStageText(receiptFile, receipt)
     if (options.json) {
         println(receipt)
@@ -122,12 +137,16 @@ func parseHarmonyStageOptions(args: Array<String>, start: Int64): HarmonyStageOp
     var index = start
     while (index < args.size) {
         let arg = args[index]
-        if (arg == "--out" || arg == "--toolchain" || arg == "--provider" || arg == "--deveco") {
+        if (arg == "--out" || arg == "--toolchain" || arg == "--provider" || arg == "--deveco" ||
+            arg == "--sign" || arg == "--material" || arg == "--device") {
             if (index + 1 >= args.size) { throw CuicError("${arg} requires a value") }
             let value = args[index + 1]
             if (arg == "--out") { options.output = value }
             else if (arg == "--toolchain") { options.toolchain = value }
             else if (arg == "--provider") { options.provider = value }
+            else if (arg == "--sign") { options.signMode = value }
+            else if (arg == "--material") { options.materialFile = value }
+            else if (arg == "--device") { options.deviceId = value }
             else { options.devEco = value }
             index += 2
             continue
@@ -359,7 +378,8 @@ func harmonyStageRootBuildProfile(): String {
     "{\n  \"app\": {\n    \"products\": [\n      {\n        \"name\": \"default\",\n" +
     "        \"targetSdkVersion\": \"6.1.0(23)\",\n" +
     "        \"compatibleSdkVersion\": \"6.0.2(22)\",\n" +
-    "        \"runtimeOS\": \"HarmonyOS\"\n      }\n    ],\n" +
+    "        \"runtimeOS\": \"HarmonyOS\",\n" +
+    "        \"buildOption\": { \"strictMode\": { \"useNormalizedOHMUrl\": true } }\n      }\n    ],\n" +
     "    \"buildModeSet\": [{ \"name\": \"debug\" }, { \"name\": \"release\" }]\n  },\n" +
     "  \"modules\": [\n    {\n      \"name\": \"entry\",\n      \"srcPath\": \"./entry\",\n" +
     "      \"targets\": [{ \"name\": \"default\", \"applyToProducts\": [\"default\"] }]\n    }\n  ]\n}\n"
@@ -490,6 +510,99 @@ func harmonyStageNativeClosure(library: String, provider: String, toolchain: Str
     HarmonyStageClosure(decisions.toArray(), bundled.toArray(), denied.toArray())
 }
 
+
+func harmonyStageSignModeValid(mode: String): Bool {
+    match (mode) {
+        case "none" => true
+        case "debug" => true
+        case "material" => true
+        case _ => false
+    }
+}
+
+func harmonyStageReadback(hap: String, staging: String): Array<String> {
+    let directory = joinPath(staging, "readback")
+    resetHarmonyStageDirectory(directory)
+    let (code, _, err) = executeWithOutput("/usr/bin/unzip",
+        ["-o", "-q", hap, "module.json", "resources.index", "pkgContextInfo.json", "pack.info",
+         "-d", directory],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) {
+        throw CuicError("HAP readback failed (exit ${code}): ${String.fromUtf8(err)}")
+    }
+    let checks = ArrayList<String>()
+
+    let moduleJson = String.fromUtf8(File.readFrom(joinPath(directory, "module.json")))
+    if (!moduleJson.contains("\"mainElement\":\"EntryAbility\"")) {
+        throw CuicError("HAP readback: module.json lost mainElement EntryAbility")
+    }
+    if (!moduleJson.contains("\"pages\":\"$profile:main_pages\"")) {
+        throw CuicError("HAP readback: module.json lost the pages profile")
+    }
+    checks.add("\"module.json:ok\"")
+
+    let index = File.readFrom(joinPath(directory, "resources.index"))
+    let magic = [UInt8(82), UInt8(101), UInt8(115), UInt8(116), UInt8(111), UInt8(111), UInt8(108), UInt8(86), UInt8(50)]
+    if (index.size <= magic.size) {
+        throw CuicError("HAP readback: resources.index is too small (${index.size} B)")
+    }
+    var magicOk = true
+    for (i in 0..magic.size) {
+        if (index[i] != magic[i]) { magicOk = false }
+    }
+    if (!magicOk) { throw CuicError("HAP readback: resources.index has no RestoolV2 header") }
+    checks.add("\"resources.index:ok\"")
+
+    let context = String.fromUtf8(File.readFrom(joinPath(directory, "pkgContextInfo.json")))
+    if (!context.contains("\"isSO\":true")) {
+        throw CuicError("HAP readback: pkgContextInfo.json carries no native entries")
+    }
+    checks.add("\"pkgContextInfo.json:ok\"")
+
+    let packInfo = String.fromUtf8(File.readFrom(joinPath(directory, "pack.info")))
+    if (!packInfo.contains("\"mainAbility\":\"EntryAbility\"")) {
+        throw CuicError("HAP readback: pack.info lost mainAbility EntryAbility")
+    }
+    checks.add("\"pack.info:ok\"")
+    checks.toArray()
+}
+
+func harmonyStageAppCheck(hap: String, staging: String, devEco: String): String {
+    let jar = joinPath(devEco, "sdk/default/openharmony/toolchains/lib/app_check_tool.jar")
+    if (!exists(jar)) { throw CuicError("app_check_tool.jar is missing: ${jar}") }
+    let outDirectory = joinPath(staging, "app-check")
+    resetHarmonyStageDirectory(outDirectory)
+    let (code, out, err) = executeWithOutput(harmonyJavaCommand(),
+        ["-jar", jar, "--input", hap, "--out-path", outDirectory,
+         "--stat-duplicate", "true", "--stat-suffix", "true", "--stat-file-size", "0"],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) {
+        throw CuicError("app_check_tool rejected the HAP (exit ${code}): " +
+            "${trimAscii(String.fromUtf8(out) + " " + String.fromUtf8(err))}")
+    }
+    let statPath = joinPath(outDirectory, "stat.json")
+    if (!exists(statPath)) {
+        throw CuicError("app_check_tool produced no stat.json under ${outDirectory}")
+    }
+    "app_check_tool: pass (stat.json ${File.readFrom(statPath).size} B)"
+}
+
+func harmonyStageSignIfRequested(options: HarmonyStageOptions, unsigned: String, staging: String,
+    manifest: ApplicationManifest): String {
+    if (options.signMode == "none") { return "" }
+    let tools = harmonyPackageToolset()
+    let signed = joinPath(staging, "${manifest.identifier}-${manifest.version}-${options.signMode}.hap")
+    if (options.signMode == "debug") {
+        signHarmonyPackageWithSdkDebugMaterial(tools, unsigned, signed, manifest.identifier, options.deviceId)
+    } else {
+        signHarmonyPackageWithMaterial(tools, unsigned, signed, options.materialFile)
+    }
+    let work = joinPath(staging, ".verify")
+    if (!exists(work)) { Directory.create(work, recursive: true) }
+    let _ = verifyHarmonyPackageWithSignTool(tools, signed, work)
+    signed
+}
+
 func harmonyStagePngBytes(): Array<UInt8> {
     [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,
      0,0,0,10,73,68,65,84,120,156,99,0,1,0,0,5,0,1,13,10,45,180,0,0,0,0,73,69,78,68,174,66,96,130]
@@ -522,7 +635,8 @@ func harmonyStageBuiltHap(root: String): String {
 func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging: String,
     toolchain: String, provider: String, cangjieSources: String, sourceNames: Array<String>,
     library: String, artifact: String, projectionReceipt: String,
-    closure: HarmonyStageClosure, compilerVersion: String): String {
+    closure: HarmonyStageClosure, compilerVersion: String, readback: Array<String>,
+    appCheck: String, signMode: String, shipped: String): String {
     let sources = ArrayList<String>()
     for (name in sourceNames) { sources.add("\"${name}\"") }
     let joinedSources = String.join(sources.toArray(), delimiter: ", ")
@@ -546,7 +660,12 @@ func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging
     "  \"nativeClosure\": [${String.join(closure.decisions.toArray(), delimiter: ", ")}],\n" +
     "  \"nativeClosureBundled\": ${closure.bundled.size},\n" +
     "  \"nativeClosureDenied\": [${String.join(closure.denied.toArray(), delimiter: ", ")}],\n" +
-    "  \"stages\": [\"prepare\", \"cangjie-cross-compile\", \"arkts-project\", \"assembleHap\"],\n" +
+    "  \"readback\": [${String.join(readback, delimiter: ", ")}],\n" +
+    "  \"appCheck\": \"${appCheck}\",\n" +
+    "  \"signMode\": \"${signMode}\",\n" +
+    "  \"shippedArtifact\": \"${shipped}\",\n" +
+    "  \"stages\": [\"prepare\", \"cangjie-cross-compile\", \"arkts-project\", \"assembleHap\", " +
+    "\"readback\", \"app-check\"],\n" +
     "  \"stagingDirectory\": \"${staging}\",\n" +
     "  \"signing\": \"none (unsigned artifact)\"\n" +
     "}\n"
