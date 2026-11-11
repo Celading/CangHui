@@ -78,10 +78,13 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
         throw CuicError("Cangjie staging produced no shared library at ${library}")
     }
 
-    // 3. Disposable hvigor project: ArkTS shell only, Cangjie library prebuilt.
+    // 3. Resolve the native closure the shared library needs on device.
+    let closure = harmonyStageNativeClosure(library, provider, toolchain, devEco)
+
+    // 4. Disposable hvigor project: ArkTS shell, prebuilt Cangjie library and closure.
     let hapRoot = joinPath(staging, "hap")
     resetHarmonyStageDirectory(hapRoot)
-    harmonyStageHvigorProject(hapRoot, project, manifest, hostTemplates, library)
+    harmonyStageHvigorProject(hapRoot, project, manifest, hostTemplates, library, closure)
     let (packCode, _, packError) = harmonyStageHvigor(hapRoot, devEco)
     if (packCode != 0) {
         throw CuicError("hvigor assembleHap failed (exit ${packCode})\n${packError}")
@@ -92,8 +95,9 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
     File.writeTo(artifact, File.readFrom(built))
 
     let receiptFile = joinPath(staging, "harmony-stage-receipt.json")
+    let projectionReceiptPath = joinPath(projection, "canghui-harmony-projection-receipt.json")
     let receipt = harmonyStageReceipt(manifest, project, staging, toolchain, provider,
-        cangjieSources, sourceNames, library, artifact, receiptPath)
+        cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure)
     writeHarmonyStageText(receiptFile, receipt)
     if (options.json) {
         println(receipt)
@@ -273,7 +277,7 @@ func harmonyStageLibraryPath(root: String, manifest: ApplicationManifest): Strin
 }
 
 func harmonyStageHvigorProject(root: String, project: String, manifest: ApplicationManifest,
-    hostTemplates: String, library: String): Unit {
+    hostTemplates: String, library: String, closure: HarmonyStageClosure): Unit {
     let appJson = "{\n  \"app\": {\n    \"bundleName\": \"${manifest.identifier}\",\n" +
         "    \"vendor\": \"${manifest.publisher}\",\n    \"versionCode\": 1000000,\n" +
         "    \"versionName\": \"${manifest.version}\",\n" +
@@ -329,6 +333,10 @@ func harmonyStageHvigorProject(root: String, project: String, manifest: Applicat
     }
     writeHarmonyStageBinary(joinPath(entry, "libs/arm64-v8a/${libraryName}"),
         File.readFrom(library))
+    for (dependency in closure.bundled) {
+        writeHarmonyStageBinary(joinPath(entry, "libs/arm64-v8a/${dependency.name}"),
+            File.readFrom(dependency.path))
+    }
 }
 
 func harmonyStageRootBuildProfile(): String {
@@ -380,6 +388,92 @@ func harmonyStageEntryAbility(): String {
     "  onBackground(): void {}\n  onDestroy(): void {}\n}\n"
 }
 
+class HarmonyStageDependency {
+    let name: String
+    let path: String
+    init(name: String, path: String) {
+        this.name = name
+        this.path = path
+    }
+}
+
+class HarmonyStageClosure {
+    let decisions: Array<String>
+    let bundled: Array<HarmonyStageDependency>
+    let denied: Array<String>
+    init(decisions: Array<String>, bundled: Array<HarmonyStageDependency>, denied: Array<String>) {
+        this.decisions = decisions
+        this.bundled = bundled
+        this.denied = denied
+    }
+}
+
+func harmonyStageSystemLibrary(name: String): Bool {
+    if (name.startsWith("libohos.")) { return true }
+    match (name) {
+        case "libc.so" => true
+        case "libm.so" => true
+        case "libdl.so" => true
+        case "libpthread.so" => true
+        case "libz.so" => true
+        case "libc++.so" => true
+        case "libc++_shared.so" => true
+        case _ => false
+    }
+}
+
+func harmonyStageNeededLibraries(library: String, devEco: String): Array<String> {
+    let readelf = joinPath(devEco, "sdk/default/openharmony/native/llvm/bin/llvm-readelf")
+    let (code, out, err) = executeWithOutput(readelf, ["-d", library],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) { throw CuicError("llvm-readelf failed on ${library}: ${String.fromUtf8(err)}") }
+    let names = ArrayList<String>()
+    for (line in String.fromUtf8(out).split("\n")) {
+        if (!line.contains("(NEEDED)")) { continue }
+        let openOption = line.indexOf("[")
+        let closeOption = line.indexOf("]")
+        if (openOption.isNone() || closeOption.isNone()) { continue }
+        let open = openOption.getOrThrow()
+        let close = closeOption.getOrThrow()
+        if (close <= open) { continue }
+        let name = line[open + 1..close]
+        if (!name.isEmpty() && !names.contains(name)) { names.add(name) }
+    }
+    names.toArray()
+}
+
+func harmonyStageNativeClosure(library: String, provider: String, toolchain: String,
+    devEco: String): HarmonyStageClosure {
+    let providerLibs = joinPath(provider, "sdl/.sdl3-ohos")
+    let runtimeLibs = joinPath(toolchain, "build-tools/runtime/lib/linux_ohos_aarch64_cjnative")
+    let decisions = ArrayList<String>()
+    let bundled = ArrayList<HarmonyStageDependency>()
+    let denied = ArrayList<String>()
+    for (name in harmonyStageNeededLibraries(library, devEco)) {
+        if (harmonyStageSystemLibrary(name)) {
+            decisions.add("\"${name}:system\"")
+            continue
+        }
+        let candidates = [joinPath(providerLibs, name), joinPath(runtimeLibs, name)]
+        var found = ""
+        for (candidate in candidates) {
+            if (found.isEmpty() && exists(candidate)) { found = candidate }
+        }
+        if (found.isEmpty()) {
+            decisions.add("\"${name}:denied\"")
+            denied.add("\"${name}\"")
+        } else {
+            decisions.add("\"${name}:bundled\"")
+            bundled.add(HarmonyStageDependency(name, found))
+        }
+    }
+    if (!denied.isEmpty()) {
+        throw CuicError("native closure unresolved: ${String.join(denied.toArray(), delimiter: ", ")}; " +
+            "place the libraries under the provider pack or the toolchain runtime")
+    }
+    HarmonyStageClosure(decisions.toArray(), bundled.toArray(), denied.toArray())
+}
+
 func harmonyStagePngBytes(): Array<UInt8> {
     [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,
      0,0,0,10,73,68,65,84,120,156,99,0,1,0,0,5,0,1,13,10,45,180,0,0,0,0,73,69,78,68,174,66,96,130]
@@ -411,7 +505,8 @@ func harmonyStageBuiltHap(root: String): String {
 
 func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging: String,
     toolchain: String, provider: String, cangjieSources: String, sourceNames: Array<String>,
-    library: String, artifact: String, projectionReceipt: String): String {
+    library: String, artifact: String, projectionReceipt: String,
+    closure: HarmonyStageClosure): String {
     let sources = ArrayList<String>()
     for (name in sourceNames) { sources.add("\"${name}\"") }
     let joinedSources = String.join(sources.toArray(), delimiter: ", ")
@@ -431,6 +526,9 @@ func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging
     "  \"hap\": \"${artifact}\",\n" +
     "  \"hapBytes\": ${harmonyPackageFileSize(artifact)},\n" +
     "  \"hapSha256\": \"${harmonyPackageFileDigest(artifact)}\",\n" +
+    "  \"nativeClosure\": [${String.join(closure.decisions.toArray(), delimiter: ", ")}],\n" +
+    "  \"nativeClosureBundled\": ${closure.bundled.size},\n" +
+    "  \"nativeClosureDenied\": [${String.join(closure.denied.toArray(), delimiter: ", ")}],\n" +
     "  \"stages\": [\"prepare\", \"cangjie-cross-compile\", \"arkts-project\", \"assembleHap\"],\n" +
     "  \"stagingDirectory\": \"${staging}\",\n" +
     "  \"signing\": \"none (unsigned artifact)\"\n" +
