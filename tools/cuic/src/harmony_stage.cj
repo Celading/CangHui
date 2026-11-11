@@ -61,6 +61,7 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
         throw CuicError("projection output is incomplete: ${projection}")
     }
 
+    try {
     // 2. Disposable Cangjie module that compiles the product for aarch64-linux-ohos.
     let cangjieRoot = joinPath(staging, "cangjie")
     resetHarmonyStageDirectory(cangjieRoot)
@@ -80,6 +81,7 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
 
     // 3. Resolve the native closure the shared library needs on device.
     let closure = harmonyStageNativeClosure(library, provider, toolchain, devEco)
+    let compilerVersion = harmonyStageCompilerVersion(toolchain)
 
     // 4. Disposable hvigor project: ArkTS shell, prebuilt Cangjie library and closure.
     let hapRoot = joinPath(staging, "hap")
@@ -97,7 +99,7 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
     let receiptFile = joinPath(staging, "harmony-stage-receipt.json")
     let projectionReceiptPath = joinPath(projection, "canghui-harmony-projection-receipt.json")
     let receipt = harmonyStageReceipt(manifest, project, staging, toolchain, provider,
-        cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure)
+        cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure, compilerVersion)
     writeHarmonyStageText(receiptFile, receipt)
     if (options.json) {
         println(receipt)
@@ -106,6 +108,11 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
         println("Cangjie library: ${library}")
         println("Unsigned HAP: ${artifact}")
         println("Receipt: ${receiptFile}")
+    }
+    } catch (error: Exception) {
+        let (_, _, _) = executeWithOutput("/bin/rm", ["-rf", staging],
+            stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+        throw error
     }
     0
 }
@@ -146,6 +153,15 @@ func harmonyStageBundleNameValid(identifier: String): Bool {
         }
     }
     true
+}
+
+func harmonyStageCompilerVersion(toolchain: String): String {
+    let cjc = joinPath(toolchain, "build-tools/bin/cjc")
+    let (code, out, _) = executeWithOutput(cjc, ["--version"],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) { return "unavailable" }
+    let text = String.fromUtf8(out).replace("\n", " ").trimAscii()
+    text
 }
 
 func harmonyStageToolchain(): String {
@@ -506,7 +522,7 @@ func harmonyStageBuiltHap(root: String): String {
 func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging: String,
     toolchain: String, provider: String, cangjieSources: String, sourceNames: Array<String>,
     library: String, artifact: String, projectionReceipt: String,
-    closure: HarmonyStageClosure): String {
+    closure: HarmonyStageClosure, compilerVersion: String): String {
     let sources = ArrayList<String>()
     for (name in sourceNames) { sources.add("\"${name}\"") }
     let joinedSources = String.join(sources.toArray(), delimiter: ", ")
@@ -519,6 +535,7 @@ func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging
     "  \"projectionSources\": \"${cangjieSources}\",\n" +
     "  \"cangjieSources\": [${joinedSources}],\n" +
     "  \"toolchain\": \"${toolchain}\",\n" +
+    "  \"compilerVersion\": \"${compilerVersion}\",\n" +
     "  \"provider\": \"${provider}\",\n" +
     "  \"cangjieLibrary\": \"${library}\",\n" +
     "  \"cangjieLibraryBytes\": ${harmonyPackageFileSize(library)},\n" +
