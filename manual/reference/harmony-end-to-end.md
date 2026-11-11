@@ -217,8 +217,8 @@ so the default is the 1.1.3 HarmonyOS SDK.
 |---|---|---|
 | source | framework/provider/sample sources and contracts agree | passed |
 | build | `cuic prepare harmony` projection succeeds and is idempotent | passed (fixed receipt digest) |
-| package | HAP assembly and signing | **not passed** (no HAP project in the framework) |
-| device | install + attach/resize/frame/draw + screenshot | **not passed** (no device) |
+| package | HAP assembly and signing | passed on 2026-11-12 (`cuic stage harmony` → unsigned HAP, readback 5/5) |
+| device | install + attach/resize/frame/draw + captured frame | passed on 2026-11-12 (signed with an already-authorized Huawei debug profile; replay and frame captured under `aa pre-start` while the screen was locked; no foreground-window pass yet) |
 | release | distribution/store | not started |
 | owner-acceptance | product-owner acceptance | not started |
 

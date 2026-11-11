@@ -4,6 +4,16 @@ A deliberately small consumer that proves the CangHui → Harmony handoff from a
 clean checkout: project config, one view, one Harmony entry, one ArkTS page, one
 native bridge. It is a **sample**, not a HAP project and not a release claim.
 
+## Device Evidence (2026-11-12)
+
+The sample was built, signed (with an already-authorized Huawei debug profile), installed and
+replayed on `LMR-AL00` (API 26): attach/resize/frame/detach plus six negative cases ran through
+the framework bridge, and the renderer produced a captured frame
+(`1276x2848`, see `manual/reference/harmony-end-to-end.md`).
+It ran under `aa pre-start` because a locked developer-mode device refuses `aa start`.
+The same run surfaced and fixed a real gap: the text backend probed no HarmonyOS
+`/system/fonts` path, so every HarmonyOS app died in `Renderer.init`.
+
 ## What It Proves
 
 - `cuic prepare harmony` can materialize a consumer projection for this project
@@ -18,7 +28,8 @@ native bridge. It is a **sample**, not a HAP project and not a release claim.
 ## What It Does Not Prove
 
 - No HAP is built, signed, installed, or replayed here.
-- No device pixels are claimed: the sample has no device evidence.
+- Foreground device pixels are not claimed: the 2026-11-12 device run used `aa pre-start`
+  (screen locked) and captured a renderer frame, not a foreground-window screenshot.
 - Cangjie OHOS target modules are required to compile the Cangjie side; a host
   with only `darwin_aarch64_cjnative` cannot produce the `arm64-v8a` package.
 

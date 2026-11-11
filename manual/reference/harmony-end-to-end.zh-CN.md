@@ -195,7 +195,7 @@ XComponent({ id: 'canghui-surface', type: XComponentType.SURFACE,
 | source | 母框架/provider/样本源码与契约存在且一致 | 已过（本页与样本） |
 | build | `cuic prepare harmony` 投影成功、幂等 | 已过（样本 receipt 摘要固定） |
 | package | HAP 组装与签名 | **未过**（母仓不带 HAP 工程；需消费端工程） |
-| device | 安装 + attach/resize/frame/draw + 截图 | **未过**（本机无设备） |
+| device | 安装 + attach/resize/frame/draw + 取帧 | 2026-11-12 通过：用本机已有华为 debug profile 签名安装，回放与取帧在锁屏下经 `aa pre-start` 完成（尚无前台窗口验证） |
 | release | 分发/商店 | 未开始 |
 | owner-acceptance | 产品方验收 | 未开始 |
 
