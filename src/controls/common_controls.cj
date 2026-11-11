@@ -72,6 +72,12 @@ public class Switch <: Widget {
     private var semanticLabel: String
     private let knobSpring: Spring
     private var frame = Rect.zero()
+    private var trackWidth: Float32 = SWITCH_TRACK_W
+    private var trackHeight: Float32 = SWITCH_TRACK_H
+    private var knobRadius: Float32 = 8.0
+    private var onColor: ?Color = None
+    private var offColor: ?Color = None
+    private var knobColor: ?Color = None
 
     public init(label: String, checked: Bindable<Bool>) {
         this.label = label
@@ -105,8 +111,22 @@ public class Switch <: Widget {
         this
     }
 
+    /** Product sizing/colour override; defaults keep the shared control look. */
+    public func style(trackWidth!: Float32 = SWITCH_TRACK_W,
+        trackHeight!: Float32 = SWITCH_TRACK_H, knobRadius!: Float32 = 8.0,
+        onColor!: ?Color = None, offColor!: ?Color = None,
+        knobColor!: ?Color = None): Switch {
+        this.trackWidth = max(trackHeight, trackWidth)
+        this.trackHeight = trackHeight
+        this.knobRadius = knobRadius
+        this.onColor = onColor
+        this.offColor = offColor
+        this.knobColor = knobColor
+        this
+    }
+
     public func measure(ctx: UiContext, available: Size): Size {
-        Size(min(available.w, SWITCH_TRACK_W + 12.0 + ctx.renderer.textWidth(label)), CUI_CONTROL_H)
+        Size(min(available.w, trackWidth + 12.0 + ctx.renderer.textWidth(label)), CUI_CONTROL_H)
     }
 
     public func layout(_: UiContext, rect: Rect): Unit {
@@ -130,13 +150,27 @@ public class Switch <: Widget {
         ))
 
         let track = trackFrame()
+        let target = match (onColor) {
+            case Some(value) => value
+            case None => ctx.theme.accent
+        }
+        let off = match (offColor) {
+            case Some(value) => value
+            case None => ctx.theme.panelEdge
+        }
         // Track colour and knob position share the spring, so both cross together smoothly.
-        ctx.renderer.fillRoundedRect(track, SWITCH_TRACK_H / 2.0, ctx.theme.panelEdge.lerp(ctx.theme.accent, t))
-        let offX = track.x + 11.0
-        let onX = track.right() - 11.0
+        ctx.renderer.fillRoundedRect(track, trackHeight / 2.0, off.lerp(target, t))
+        let margin = max(2.0, (trackHeight - knobRadius * 2.0) / 2.0)
+        let offX = track.x + margin + knobRadius
+        let onX = track.right() - margin - knobRadius
         let knobX = offX + (onX - offX) * t
-        ctx.renderer.fillCircle(knobX, track.centerY() + 1.0, 8.5, ctx.theme.shadow.withAlpha(28))
-        ctx.renderer.fillCircle(knobX, track.centerY(), 8.0, ctx.theme.panelRaised)
+        let knobFill = match (knobColor) {
+            case Some(value) => value
+            case None => ctx.theme.panelRaised
+        }
+        ctx.renderer.fillCircle(knobX, track.centerY() + 1.0, knobRadius + 0.5,
+            ctx.theme.shadow.withAlpha(28))
+        ctx.renderer.fillCircle(knobX, track.centerY(), knobRadius, knobFill)
         let textY = frame.centerY() - ctx.renderer.textHeight(pointSize: FontSizes.CONTROL) / 2.0
         ctx.renderer.text(label, track.right() + 12.0, textY, ctx.theme.text, pointSize: FontSizes.CONTROL)
         if (ctx.showFocusRing(controlId)) {
@@ -147,7 +181,7 @@ public class Switch <: Widget {
     public func handle(ctx: UiContext, event: UiEvent): Bool {
         let track = trackFrame()
         toggleInteraction(ctx, event, frame, controlId, {=> checked.value = !checked.value},
-            track, SWITCH_TRACK_H / 2.0)
+            track, trackHeight / 2.0)
     }
 
     public func focusableId(): ?String {
@@ -155,7 +189,7 @@ public class Switch <: Widget {
     }
 
     private func trackFrame(): Rect {
-        switchTrackFrame(frame)
+        Rect(frame.x, frame.centerY() - trackHeight / 2.0, trackWidth, trackHeight)
     }
 }
 
