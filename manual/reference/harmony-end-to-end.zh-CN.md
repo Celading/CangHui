@@ -124,9 +124,30 @@ DevEco hvigor 与 OpenHarmony sysroot。产品需在 `canghui.toml` 声明
 ```bash
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony-stage
 # <out>/cangjie/target/aarch64-linux-ohos/release/<pkg>/lib<pkg>.so
-# <out>/<identifier>-<version>-unsigned.hap
+# <out>/<target-package>-<abi>-unsigned.hap      # abi 取自 provider pack，当前 arm64-v8a
 # <out>/harmony-stage-receipt.json
 ```
+
+`--out` 默认 `<project>/dist/harmony`；`--sign debug|material` 另出
+`<out>/<target-package>-<abi>-<mode>.hap` 并由 `shippedArtifact` 指向它。
+
+生成页真的实例化 surface：
+
+```ts
+XComponent({ id: 'canghui-surface', type: XComponentType.SURFACE,
+             libraryname: 'canghui_surface_bridge' })
+  .onLoad(() => { startApp('960', '640', '1.0') })
+```
+
+`libraryname` 让 ArkUI 加载 `libcanghui_surface_bridge.so` 并把 `OH_NativeXComponent`
+交给它；生成的桥注册 surface 回调，用 provider 真正导出的 `CangHUI_OHOS_SurfacePublish`
+发布窗口（销毁时 `Clear`，`Attached` 可由导出的 `surfaceState()` 读取）。桥链接
+`CangHui::NativeSurface` + `ace_napi.z ace_ndk.z`，不自造 attach ABI。HAP 回读会断言
+`libs/<abi>/libcanghui_surface_bridge.so` 存在。
+
+回执记录 `prepare`/`cangjie-cross-compile`/`arkts-project`/`assembleHap`/`readback`/
+`app-check` 六个阶段，并带上 `frameworkCommit`、`providerCommit`、`providerDigest`、
+`targetAbi`、`toolVersions`、Cangjie 库与 HAP 的摘要、native 闭包决策表与回读/app-check 结果。
 
 产物按设计是 unsigned；商用设备安装仍需华为签发材料（`cuic package harmony --sign material`）。
 注意：staging 需要支持 `@When` 条件导入的仓颉版本；`~/.cangjie-sdk/26.0`（1.2.0-beta.rc3）
@@ -141,6 +162,10 @@ DevEco hvigor 与 OpenHarmony sysroot。产品需在 `canghui.toml` 声明
 | `Harmony provider artifact ... must be a regular file` | provider pack 缺件或被符号链接 | 重跑 `prepare-harmony.sh` |
 | `No hdc target is currently visible` | 没有授权设备 | `hdc list targets` 后授权 |
 | `arm64-v8a` 链接失败 | Cangjie SDK 缺 OHOS target 模块 | 换带 OHOS 模块的工具链 |
+| staging 报 `library not found for -lSystem` | 连带链接 host 侧动态产物时缺 macOS SDK | cuic 会用 `xcrun --show-sdk-path` 注入 `SDKROOT`；无 `xcrun` 时自行 export |
+| staging 卡住且无输出 | `cjpm` 并行 `--scan-dependency` 在本框架上互相堵死 | cuic 用 `-j 1` 构建 |
+| `build method can have only one root node` | 生成页把 `XComponent` 直接当根节点 | 页面用 `Stack()` 包一层 |
+| `undefined symbol: canghui_harmony_surface_attach` | 桥按 `CangHuiHarmonyXComponentHost.h` 写，而 pack 未导出该符号 | 只调 `CangHUI_OHOS_Surface*` |
 | `frame()` 之后没有画面 | 只接了 ingress，没有起 `DesktopApp` 循环 / 没发布 SDL surface 属性 | 对照第三节路径 A |
 
 ## 七、负例清单（有设备后逐条跑）

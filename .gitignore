@@ -18,3 +18,8 @@ sdl/.sdl3/*.dylib
 .cache
 .arts
 .codegraph
+# Harmony staging scratch: hvigor caches, staged HAP trees, generated projections
+.hvigor/
+**/.hvigor/
+dist/harmony/
+.canghui/generated/

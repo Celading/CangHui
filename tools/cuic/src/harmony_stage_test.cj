@@ -81,6 +81,45 @@ func harmonyStagePageImportsGeneratedLibrary(): Unit {
     @Expect(page.contains("import { startApp } from 'libdemo_harmony.so';"), true)
     @Expect(page.contains("@Entry"), true)
     @Expect(page.contains("startApp('960', '640', '1.0')"), true)
+    @Expect(page.contains("libraryname: 'canghui_surface_bridge'"), true)
+    @Expect(page.contains("type: XComponentType.SURFACE"), true)
+    // ArkTS requires an @Entry build() to have exactly one container root.
+    @Expect(page.contains("Stack() {"), true)
+    // The bridge is loaded by ArkUI through `libraryname`; the page must not
+    // import it (a NAPI module has no ES exports) and must not carry an
+    // XComponentController that duplicates the native surface bookkeeping.
+    @Expect(page.contains("import { attachSurface"), false)
+    @Expect(page.contains("XComponentController"), false)
+}
+
+@Test
+func harmonyStageBridgeUsesProviderExportedSurfaceAbi(): Unit {
+    let source = harmonyStageBridgeSource()
+    // Only these four entry points exist in the provider pack.
+    @Expect(source.contains("CangHUI_OHOS_SurfacePublish("), true)
+    @Expect(source.contains("CangHUI_OHOS_SurfaceClear("), true)
+    @Expect(source.contains("CangHUI_OHOS_SurfaceAttached("), true)
+    @Expect(source.contains("extern \"C\" {"), true)
+    // The unexported names that broke the earlier link must be gone.
+    @Expect(source.contains("canghui_harmony_surface_attach"), false)
+    @Expect(source.contains("canghui_harmony_surface_resize"), false)
+    @Expect(source.contains("canghui_harmony_surface_detach"), false)
+    // The surface must reach native code through the XComponent NDK callback.
+    @Expect(source.contains("OH_NATIVE_XCOMPONENT_OBJ"), true)
+    @Expect(source.contains("OH_NativeXComponent_RegisterCallback"), true)
+    @Expect(source.contains("OH_NativeXComponent_GetXComponentSize"), true)
+    @Expect(source.contains(".nm_modname = \"canghui_surface_bridge\""), true)
+}
+
+@Test
+func harmonyStageCMakeLinksProviderSurfaceAndNdk(): Unit {
+    let cmake = harmonyStageCMake()
+    @Expect(cmake.contains("CangHuiProviderConfig.cmake"), true)
+    @Expect(cmake.contains("CangHui::NativeSurface"), true)
+    @Expect(cmake.contains("ace_napi.z"), true)
+    @Expect(cmake.contains("ace_ndk.z"), true)
+    @Expect(cmake.contains("CANGHUI_HARMONY_PROVIDER_INCLUDE_DIR"), true)
+    @Expect(cmake.contains("native_window"), false)
 }
 
 @Test
@@ -132,7 +171,7 @@ func harmonyStageReceiptCarriesRequiredFields(): Unit {
     let root = "/tmp/cuic-harmony-stage-receipt"
     resetHarmonyStageDirectory(root)
     let library = joinPath(root, "libdemo.so")
-    let hap = joinPath(root, "demo.hap")
+    let hap = joinPath(root, "demo-0.1.0-arm64-v8a-unsigned.hap")
     writeHarmonyStageText(library, "elf")
     writeHarmonyStageText(hap, "hap")
     let closure = HarmonyStageClosure(["\"libc.so:system\""],
@@ -141,7 +180,7 @@ func harmonyStageReceiptCarriesRequiredFields(): Unit {
         "/toolchain", "/provider", "/project/.canghui/generated/harmony/cangjie/src",
         ["views.cj"], library, hap, "/project/.canghui/generated/harmony/projection.json",
         closure, "Cangjie Compiler: 1.1.3", ["\"module.json:ok\""],
-        "app_check_tool: pass (1 B)", "none", hap)
+        "app_check_tool: pass (1 B)", "none", hap, "/project", "/deveco", "arm64-v8a")
     @Expect(receipt.contains("\"protocol\": \"canghui.harmony-stage/v1\""), true)
     @Expect(receipt.contains("\"entryFunction\": \"runHarmonyApp\""), true)
     @Expect(receipt.contains("\"compilerVersion\": \"Cangjie Compiler: 1.1.3\""), true)
@@ -151,5 +190,31 @@ func harmonyStageReceiptCarriesRequiredFields(): Unit {
     @Expect(receipt.contains("\"appCheck\""), true)
     @Expect(receipt.contains("\"signMode\": \"none\""), true)
     @Expect(receipt.contains("\"shippedArtifact\""), true)
+    // Provenance the ticket asks for on every receipt, not just on the HAP bytes.
+    @Expect(receipt.contains("\"frameworkCommit\""), true)
+    @Expect(receipt.contains("\"providerCommit\""), true)
+    @Expect(receipt.contains("\"providerDigest\""), true)
+    @Expect(receipt.contains("\"targetAbi\": \"arm64-v8a\""), true)
+    @Expect(receipt.contains("\"toolVersions\": {\"cangjie\""), true)
+    @Expect(receipt.contains("\"hapSha256\""), true)
+    @Expect(receipt.contains("\"hapBytes\""), true)
     resetHarmonyStageDirectory(root)
+}
+
+@Test
+func harmonyStageProviderDigestSkipsSourceDigests(): Unit {
+    let root = "/tmp/cuic-harmony-stage-provider-digest"
+    resetHarmonyStageDirectory(root)
+    let receipt = joinPath(root, "projection-receipt.json")
+    writeHarmonyStageText(receipt, "{\n  \"protocol\": \"canghui.harmony-projection/v1\",\n" +
+        "  \"sources\": [{\"path\": \"src/entry.cj\", \"digest\": \"chui-harmony-v1:811:1458991047\"}],\n" +
+        "  \"provider\": {\n    \"schema\": \"canghui.harmony-provider/v1\",\n" +
+        "    \"digest\": \"chui-harmony-v1:653:1670360006\"\n  }\n}\n")
+    @Expect(harmonyStageProjectionProviderDigest(receipt), "chui-harmony-v1:653:1670360006")
+    resetHarmonyStageDirectory(root)
+}
+
+@Test
+func harmonyStageToolVersionDegradesInsteadOfFailing(): Unit {
+    @Expect(harmonyStageToolVersion("/nonexistent/bin/tool", ["--version"]), "unavailable")
 }

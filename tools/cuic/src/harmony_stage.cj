@@ -48,7 +48,7 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
     if (!isApplicationIdentifier(manifest.harmonyEntryFunction)) {
         throw CuicError("harmony.entry-function must be a safe Cangjie identifier")
     }
-    let staging = if (options.output.size == 0) { joinPath(project, "dist/harmony-stage") }
+    let staging = if (options.output.size == 0) { joinPath(project, "dist/harmony") }
         else { absoluteHarmonyPath(project, options.output) }
     let toolchain = if (options.toolchain.size == 0) { harmonyStageToolchain() } else { options.toolchain }
     let provider = if (options.provider.size == 0) { harmonyStageProvider() } else { options.provider }
@@ -95,26 +95,31 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
     // 4. Disposable hvigor project: ArkTS shell, prebuilt Cangjie library and closure.
     let hapRoot = joinPath(staging, "hap")
     resetHarmonyStageDirectory(hapRoot)
-    harmonyStageHvigorProject(hapRoot, project, manifest, hostTemplates, library, closure)
+    harmonyStageHvigorProject(hapRoot, project, manifest, hostTemplates, library, closure, projection)
     let (packCode, _, packError) = harmonyStageHvigor(hapRoot, devEco)
     if (packCode != 0) {
         throw CuicError("hvigor assembleHap failed (exit ${packCode})\n${packError}")
     }
     let built = harmonyStageBuiltHap(hapRoot)
+    let abi = harmonyStageProviderAbi(projection)
     let artifact = joinPath(staging,
-        "${manifest.identifier}-${manifest.version}-unsigned.hap")
+        "${manifest.harmonyTargetPackage}-${abi}-unsigned.hap")
     File.writeTo(artifact, File.readFrom(built))
 
-    let readback = harmonyStageReadback(artifact, staging)
+    let readback = harmonyStageReadback(artifact, staging, abi)
     let appCheck = harmonyStageAppCheck(artifact, staging, devEco)
-    let signed = harmonyStageSignIfRequested(options, artifact, staging, manifest)
-    let shipped = if (signed.isEmpty()) { artifact } else { signed }
+    let signed = harmonyStageSignIfRequested(options, artifact, staging, manifest, abi)
+    // `none` ships the unsigned build as-is; copying it to a second `-none.hap`
+    // would only duplicate 20 MB under a name no tool consumes.
+    let shipped = if (signed.isEmpty()) { artifact }
+        else { joinPath(staging, "${manifest.harmonyTargetPackage}-${abi}-${options.signMode}.hap") }
+    if (!signed.isEmpty()) { File.writeTo(shipped, File.readFrom(signed)) }
 
     let receiptFile = joinPath(staging, "harmony-stage-receipt.json")
     let projectionReceiptPath = joinPath(projection, "canghui-harmony-projection-receipt.json")
     let receipt = harmonyStageReceipt(manifest, project, staging, toolchain, provider,
         cangjieSources, sourceNames, library, artifact, projectionReceiptPath, closure, compilerVersion,
-        readback, appCheck, options.signMode, shipped)
+        readback, appCheck, options.signMode, shipped, framework, devEco, abi)
     writeHarmonyStageText(receiptFile, receipt)
     if (options.json) {
         println(receipt)
@@ -293,17 +298,44 @@ func harmonyStageCangjie(root: String, toolchain: String, provider: String,
     let ohNative = joinPath(devEco, "sdk/default/openharmony/native")
     let cjpm = joinPath(toolchain, "build-tools/tools/bin/cjpm")
     let targetDir = joinPath(root, "target")
-    let (code, out, err) = executeWithOutput("/usr/bin/env", [
-        "CANGJIE_HOME=${cangjieHome}",
-        "PATH=${cangjieBin}:/usr/bin:/bin:/usr/sbin:/sbin",
-        "DEVECO_CANGJIE_HOME=${toolchain}",
-        "DEVECO_OH_NATIVE_HOME=${ohNative}",
-        "CANGHUI_HARMONY_PROVIDER=${provider}",
-        cjpm, "build",
-        "--target", "aarch64-linux-ohos", "--target-dir", targetDir],
+    let environment = ArrayList<String>()
+    environment.add("CANGJIE_HOME=${cangjieHome}")
+    environment.add("PATH=${cangjieBin}:/usr/bin:/bin:/usr/sbin:/sbin")
+    environment.add("DEVECO_CANGJIE_HOME=${toolchain}")
+    environment.add("DEVECO_OH_NATIVE_HOME=${ohNative}")
+    environment.add("CANGHUI_HARMONY_PROVIDER=${provider}")
+    // `cjpm build` also links the host-side dynamic artefacts it walks in the
+    // dependency closure; without the macOS SDK those links fail with
+    // "library not found for -lSystem" before cross-compilation starts.
+    let sdkRoot = harmonyStageSdkRoot()
+    if (!sdkRoot.isEmpty()) { environment.add("SDKROOT=${sdkRoot}") }
+    environment.add(cjpm)
+    environment.add("build")
+    // Serial jobs: cjpm's parallel `--scan-dependency` phase deadlocks on
+    // this framework (two scans blocked on full pipes, 2026-11-12).
+    environment.add("-j")
+    environment.add("1")
+    environment.add("--target")
+    environment.add("aarch64-linux-ohos")
+    environment.add("--target-dir")
+    environment.add(targetDir)
+    let (code, out, err) = executeWithOutput("/usr/bin/env", environment.toArray(),
         stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe,
         workingDirectory: Some(Path(root)))
     (code, String.fromUtf8(out), String.fromUtf8(err))
+}
+
+func harmonyStageSdkRoot(): String {
+    let configured = getVariable("SDKROOT")
+    if (configured.isSome() && !configured.getOrThrow().isEmpty()) { return configured.getOrThrow() }
+    try {
+        let (code, out, _) = executeWithOutput("/usr/bin/xcrun", ["--show-sdk-path"],
+            stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+        if (code != 0) { return "" }
+        trimAscii(String.fromUtf8(out))
+    } catch (_: Exception) {
+        ""  // not macOS: nothing to inject
+    }
 }
 
 func harmonyStageLibraryPath(root: String, manifest: ApplicationManifest): String {
@@ -312,7 +344,8 @@ func harmonyStageLibraryPath(root: String, manifest: ApplicationManifest): Strin
 }
 
 func harmonyStageHvigorProject(root: String, project: String, manifest: ApplicationManifest,
-    hostTemplates: String, library: String, closure: HarmonyStageClosure): Unit {
+    hostTemplates: String, library: String, closure: HarmonyStageClosure,
+    projection: String): Unit {
     let appJson = "{\n  \"app\": {\n    \"bundleName\": \"${manifest.identifier}\",\n" +
         "    \"vendor\": \"${manifest.publisher}\",\n    \"versionCode\": 1000000,\n" +
         "    \"versionName\": \"${manifest.version}\",\n" +
@@ -335,7 +368,9 @@ func harmonyStageHvigorProject(root: String, project: String, manifest: Applicat
 
     let entry = joinPath(root, "entry")
     writeHarmonyStageText(joinPath(entry, "build-profile.json5"),
-        "{\n  \"apiType\": \"stageMode\",\n  \"buildOption\": {},\n" +
+        "{\n  \"apiType\": \"stageMode\",\n  \"buildOption\": {\n" +
+        "    \"externalNativeOptions\": {\n      \"path\": \"./src/main/cpp/CMakeLists.txt\",\n" +
+        "      \"abiFilters\": [\"arm64-v8a\"],\n      \"cppFlags\": \"\"\n    }\n  },\n" +
         "  \"targets\": [{ \"name\": \"default\" }]\n}\n")
     writeHarmonyStageText(joinPath(entry, "hvigorfile.ts"),
         "import { hapTasks } from '@ohos/hvigor-ohos-plugin';\n" +
@@ -366,6 +401,7 @@ func harmonyStageHvigorProject(root: String, project: String, manifest: Applicat
         writeHarmonyStageBinary(joinPath(entry, "src/main/ets/host/${name}"),
             File.readFrom(source))
     }
+    harmonyStageNativeBridge(entry, projection)
     writeHarmonyStageBinary(joinPath(entry, "libs/arm64-v8a/${libraryName}"),
         File.readFrom(library))
     for (dependency in closure.bundled) {
@@ -406,11 +442,19 @@ func harmonyStageModuleJson(manifest: ApplicationManifest): String {
 func harmonyStagePage(libraryName: String): String {
     "// Generated by `cuic stage harmony`. The ArkTS side owns the XComponent host;\n" +
     "// CangHui owns the renderer started through the generated entry glue.\n" +
+    "//\n" +
+    "// `libraryname` makes ArkUI load `libcanghui_surface_bridge.so` and hand its\n" +
+    "// OH_NativeXComponent to the module init, so the bridge publishes the real\n" +
+    "// surface with no ArkTS-side surface bookkeeping. The renderer reads the\n" +
+    "// authoritative geometry from the provider surface registry after startApp;\n" +
+    "// the values below are only the pre-attach fallback.\n" +
     "import { startApp } from '${libraryName}';\n\n" +
-    "@Entry\n@Component\nstruct Index {\n  build() {\n" +
-    "    Column() {\n      Text('CangHui')\n    }\n" +
-    "    .width('100%')\n    .height('100%')\n" +
-    "    .onAppear(() => { startApp('960', '640', '1.0') })\n  }\n}\n"
+    "@Entry\n@Component\nstruct Index {\n" +
+    "  build() {\n    Stack() {\n      XComponent({\n        id: 'canghui-surface',\n" +
+    "        type: XComponentType.SURFACE,\n        libraryname: 'canghui_surface_bridge'\n      })\n" +
+    "        .width('100%')\n        .height('100%')\n" +
+    "        .onLoad(() => { startApp('960', '640', '1.0') })\n    }\n" +
+    "    .width('100%')\n    .height('100%')\n  }\n}\n"
 }
 
 func harmonyStageEntryAbility(): String {
@@ -520,7 +564,7 @@ func harmonyStageSignModeValid(mode: String): Bool {
     }
 }
 
-func harmonyStageReadback(hap: String, staging: String): Array<String> {
+func harmonyStageReadback(hap: String, staging: String, abi: String): Array<String> {
     let directory = joinPath(staging, "readback")
     resetHarmonyStageDirectory(directory)
     let (code, _, err) = executeWithOutput("/usr/bin/unzip",
@@ -564,7 +608,31 @@ func harmonyStageReadback(hap: String, staging: String): Array<String> {
         throw CuicError("HAP readback: pack.info lost mainAbility EntryAbility")
     }
     checks.add("\"pack.info:ok\"")
+
+    // L1 item 5: the ArkTS page names `canghui_surface_bridge` as its XComponent
+    // libraryname, so the HAP must actually carry the bridge the CMake build made.
+    let entries = harmonyStageHapEntries(hap)
+    let bridgeEntry = "libs/${abi}/libcanghui_surface_bridge.so"
+    if (!entries.contains(bridgeEntry)) {
+        throw CuicError("HAP readback: ${bridgeEntry} is missing; the native surface bridge did not build. " +
+            "Entries: ${String.join(entries, delimiter: ", ")}")
+    }
+    checks.add("\"${bridgeEntry}:ok\"")
     checks.toArray()
+}
+
+func harmonyStageHapEntries(hap: String): Array<String> {
+    let (code, out, err) = executeWithOutput("/usr/bin/unzip", ["-Z1", hap],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) {
+        throw CuicError("HAP entry listing failed (exit ${code}): ${String.fromUtf8(err)}")
+    }
+    let entries = ArrayList<String>()
+    for (line in String.fromUtf8(out).split("\n")) {
+        let name = trimAscii(line)
+        if (!name.isEmpty()) { entries.add(name) }
+    }
+    entries.toArray()
 }
 
 func harmonyStageAppCheck(hap: String, staging: String, devEco: String): String {
@@ -588,10 +656,10 @@ func harmonyStageAppCheck(hap: String, staging: String, devEco: String): String 
 }
 
 func harmonyStageSignIfRequested(options: HarmonyStageOptions, unsigned: String, staging: String,
-    manifest: ApplicationManifest): String {
+    manifest: ApplicationManifest, abi: String): String {
     if (options.signMode == "none") { return "" }
     let tools = harmonyPackageToolset()
-    let signed = joinPath(staging, "${manifest.identifier}-${manifest.version}-${options.signMode}.hap")
+    let signed = joinPath(staging, "${manifest.harmonyTargetPackage}-${abi}-${options.signMode}.hap")
     if (options.signMode == "debug") {
         signHarmonyPackageWithSdkDebugMaterial(tools, unsigned, signed, manifest.identifier, options.deviceId)
     } else {
@@ -601,6 +669,226 @@ func harmonyStageSignIfRequested(options: HarmonyStageOptions, unsigned: String,
     if (!exists(work)) { Directory.create(work, recursive: true) }
     let _ = verifyHarmonyPackageWithSignTool(tools, signed, work)
     signed
+}
+
+
+func harmonyStageEnvValue(path: String, key: String): String {
+    if (!exists(path)) { return "" }
+    for (line in String.fromUtf8(File.readFrom(path)).split("\n")) {
+        let trimmed = trimAscii(line)
+        if (trimmed.startsWith("#")) { continue }
+        let equals = trimmed.indexOf("=")
+        if (equals.isNone()) { continue }
+        let position = equals.getOrThrow()
+        if (trimmed[0..position] != key) { continue }
+        return trimAscii(trimmed[position + 1..])
+    }
+    ""
+}
+
+func harmonyStageProviderAbi(projection: String): String {
+    let value = harmonyStageEnvValue(
+        joinPath(projection, "native/provider/canghui-harmony-provider.env"), "targetAbi")
+    if (value.isEmpty()) { "arm64-v8a" } else { value }
+}
+
+func harmonyStageProjectionProviderDigest(receiptPath: String): String {
+    if (!exists(receiptPath)) { return "" }
+    let text = String.fromUtf8(File.readFrom(receiptPath))
+    // Anchor on the `provider` key, then take the `digest` that follows inside
+    // it. Searching for the first `"digest"` in the document instead would pick
+    // up `sources[].digest` and silently report an input-file digest.
+    let anchor = text.indexOf("\"provider\"")
+    if (anchor.isNone()) { return "" }
+    let tail = text[anchor.getOrThrow()..text.size]
+    let key = tail.indexOf("\"digest\"")
+    if (key.isNone()) { return "" }
+    let afterKey = tail[key.getOrThrow() + 8..tail.size]
+    let open = afterKey.indexOf("\"")
+    if (open.isNone()) { return "" }
+    let begin = open.getOrThrow() + 1
+    let rest = afterKey[begin..afterKey.size]
+    let end = rest.indexOf("\"")
+    if (end.isNone()) { return "" }
+    rest[0..end.getOrThrow()]
+}
+
+func harmonyStageGitCommit(path: String): String {
+    if (!exists(joinPath(path, ".git"))) { return "unavailable" }
+    let (code, out, _) = executeWithOutput("git", ["-C", path, "rev-parse", "HEAD"],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+    if (code != 0) { return "unavailable" }
+    let commit = trimAscii(String.fromUtf8(out))
+    if (commit.isEmpty()) { return "unavailable" }
+    commit
+}
+
+func harmonyStageToolVersion(command: String, arguments: Array<String>): String {
+    // A missing executable must degrade the receipt, never fail staging: the
+    // tool-version block is provenance, not a build input. Bare names come from
+    // PATH, so only absolute paths can be checked up front.
+    if (command.contains("/") && !exists(command)) { return "unavailable" }
+    try {
+        let (code, out, err) = executeWithOutput(command, arguments,
+            stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+        if (code != 0) { return "unavailable" }
+        // Collapse to one line: `java -version` reports on stderr across three
+        // lines and the receipt must stay greppable and single-line.
+        let text = collapseHarmonyStageWhitespace(
+            String.fromUtf8(out) + " " + String.fromUtf8(err))
+        if (text.isEmpty()) { return "unavailable" }
+        text
+    } catch (_: Exception) {
+        "unavailable"
+    }
+}
+
+func collapseHarmonyStageWhitespace(value: String): String {
+    let collapsed = StringBuilder()
+    var pendingSpace = false
+    for (ch in value.toRuneArray()) {
+        if (ch == r' ' || ch == r'\t' || ch == r'\n' || ch == r'\r') {
+            pendingSpace = collapsed.size > 0
+            continue
+        }
+        if (pendingSpace) { collapsed.append(" "); pendingSpace = false }
+        collapsed.append(ch)
+    }
+    collapsed.toString()
+}
+
+
+func harmonyStageCopyDirectory(source: String, target: String): Unit {
+    Directory.create(target, recursive: true)
+    for (entry in Directory.readFrom(source)) {
+        let from = joinPath(source, entry.name)
+        let to = joinPath(target, entry.name)
+        if (entry.isDirectory()) { harmonyStageCopyDirectory(from, to) }
+        else { writeHarmonyStageBinary(to, File.readFrom(from)) }
+    }
+}
+
+func harmonyStageNativeBridge(entry: String, projection: String): Unit {
+    let cpp = joinPath(entry, "src/main/cpp")
+    harmonyStageCopyDirectory(joinPath(projection, "native/provider/pack"),
+        joinPath(cpp, "provider-pack"))
+    harmonyStageCopyDirectory(joinPath(projection, "native/include"), joinPath(cpp, "include"))
+    writeHarmonyStageText(joinPath(cpp, "CMakeLists.txt"), harmonyStageCMake())
+    writeHarmonyStageText(joinPath(cpp, "canghui_surface_bridge.cpp"), harmonyStageBridgeSource())
+}
+
+func harmonyStageCMake(): String {
+    "cmake_minimum_required(VERSION 3.5.0)\n" +
+    "project(canghui_surface_bridge)\n" +
+    "set(CMAKE_CXX_STANDARD 17)\n" +
+    "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n" +
+    "include(\${CMAKE_CURRENT_SOURCE_DIR}/provider-pack/sdk/CangHuiProviderConfig.cmake)\n" +
+    "include_directories(\${CMAKE_CURRENT_SOURCE_DIR}/include)\n" +
+    "include_directories(\${CANGHUI_HARMONY_PROVIDER_INCLUDE_DIR})\n" +
+    "add_library(canghui_surface_bridge SHARED canghui_surface_bridge.cpp)\n" +
+    "target_link_libraries(canghui_surface_bridge PUBLIC\n" +
+    "    CangHui::NativeSurface\n    ace_napi.z\n    ace_ndk.z)\n"
+}
+
+func harmonyStageBridgeSource(): String {
+    "// Generated by `cuic stage harmony`.\n" +
+    "//\n" +
+    "// Bridges the ArkUI XComponent native window into the provider pack's\n" +
+    "// process-local surface registry. The pack exports exactly four entry points;\n" +
+    "// they are declared here because the published pack manifest projects the\n" +
+    "// libraries but not `port/harmony/sdl3/canghui_ohos_properties.h`, which stays\n" +
+    "// the source of truth for these signatures.\n" +
+    "#include <cstdint>\n" +
+    "#include <cstdio>\n" +
+    "#include <napi/native_api.h>\n" +
+    "#include <ace/xcomponent/native_interface_xcomponent.h>\n\n" +
+    "extern \"C\" {\n" +
+    "int32_t CangHUI_OHOS_SurfacePublish(void* native_window, int32_t width, int32_t height, float scale);\n" +
+    "void CangHUI_OHOS_SurfaceClear(void* native_window);\n" +
+    "int32_t CangHUI_OHOS_SurfaceAttached(void);\n" +
+    "}\n\n" +
+    "namespace {\n" +
+    "// Geometry reaches the registry in vp; the pack applies `scale` when it maps\n" +
+    "// the surface to pixels. The ArkTS host does not expose a density value to the\n" +
+    "// NDK path, so the bridge publishes the neutral scale and records it in the\n" +
+    "// surface state string for device replay.\n" +
+    "constexpr float kSurfaceScale = 1.0f;\n\n" +
+    "OH_NativeXComponent* gComponent = nullptr;\n" +
+    "void* gWindow = nullptr;\n" +
+    "int32_t gWidth = 0;\n" +
+    "int32_t gHeight = 0;\n" +
+    "uint64_t gPublishes = 0;\n\n" +
+    "void Publish() {\n" +
+    "    if (gWindow == nullptr) { return; }\n" +
+    "    uint64_t width = 0;\n" +
+    "    uint64_t height = 0;\n" +
+    "    if (gComponent != nullptr &&\n" +
+    "        OH_NativeXComponent_GetXComponentSize(gComponent, gWindow, &width, &height) == 0) {\n" +
+    "        if (width > 0) { gWidth = static_cast<int32_t>(width); }\n" +
+    "        if (height > 0) { gHeight = static_cast<int32_t>(height); }\n" +
+    "    }\n" +
+    "    if (gWidth <= 0 || gHeight <= 0) { return; }\n" +
+    "    if (CangHUI_OHOS_SurfacePublish(gWindow, gWidth, gHeight, kSurfaceScale) == 0) {\n" +
+    "        gPublishes += 1;\n" +
+    "    }\n}\n\n" +
+    "void OnSurfaceCreated(OH_NativeXComponent* component, void* window) {\n" +
+    "    gComponent = component;\n" +
+    "    gWindow = window;\n" +
+    "    Publish();\n}\n\n" +
+    "void OnSurfaceChanged(OH_NativeXComponent* component, void* window) {\n" +
+    "    gComponent = component;\n" +
+    "    gWindow = window;\n" +
+    "    Publish();\n}\n\n" +
+    "void OnSurfaceDestroyed(OH_NativeXComponent* component, void* window) {\n" +
+    "    (void)component;\n" +
+    "    if (window != nullptr) { CangHUI_OHOS_SurfaceClear(window); }\n" +
+    "    gComponent = nullptr;\n" +
+    "    gWindow = nullptr;\n" +
+    "    gWidth = 0;\n" +
+    "    gHeight = 0;\n}\n\n" +
+    "// Diagnostics for device replay: proves the surface really reached the pack.\n" +
+    "napi_value SurfaceState(napi_env env, napi_callback_info info) {\n" +
+    "    (void)info;\n" +
+    "    char buffer[160] = {0};\n" +
+    "    int written = snprintf(buffer, sizeof(buffer),\n" +
+    "        \"attached=%d width=%d height=%d scale=%.1f publishes=%llu registry=%d\",\n" +
+    "        gWindow != nullptr ? 1 : 0, gWidth, gHeight, kSurfaceScale,\n" +
+    "        static_cast<unsigned long long>(gPublishes), CangHUI_OHOS_SurfaceAttached());\n" +
+    "    if (written < 0) { return nullptr; }\n" +
+    "    napi_value value = nullptr;\n" +
+    "    napi_create_string_utf8(env, buffer, NAPI_AUTO_LENGTH, &value);\n" +
+    "    return value;\n}\n\n" +
+    "napi_value Init(napi_env env, napi_value exports) {\n" +
+    "    napi_value xcomponent = nullptr;\n" +
+    "    if (napi_get_named_property(env, exports, OH_NATIVE_XCOMPONENT_OBJ, &xcomponent) == napi_ok &&\n" +
+    "        xcomponent != nullptr) {\n" +
+    "        OH_NativeXComponent* component = nullptr;\n" +
+    "        if (napi_unwrap(env, xcomponent, reinterpret_cast<void**>(&component)) == napi_ok) {\n" +
+    "            gComponent = component;\n" +
+    "        }\n" +
+    "    }\n" +
+    "    static OH_NativeXComponent_Callback callback = {};\n" +
+    "    callback.OnSurfaceCreated = OnSurfaceCreated;\n" +
+    "    callback.OnSurfaceChanged = OnSurfaceChanged;\n" +
+    "    callback.OnSurfaceDestroyed = OnSurfaceDestroyed;\n" +
+    "    if (gComponent != nullptr) { OH_NativeXComponent_RegisterCallback(gComponent, &callback); }\n" +
+    "    napi_property_descriptor descriptors[] = {\n" +
+    "        {\"surfaceState\", nullptr, SurfaceState, nullptr, nullptr, nullptr, napi_default, nullptr}\n" +
+    "    };\n" +
+    "    napi_define_properties(env, exports,\n" +
+    "        sizeof(descriptors) / sizeof(descriptors[0]), descriptors);\n" +
+    "    return exports;\n}\n" +
+    "}  // namespace\n\n" +
+    "static napi_module canghuiSurfaceBridgeModule = {\n" +
+    "    .nm_version = 1,\n" +
+    "    .nm_flags = 0,\n" +
+    "    .nm_filename = nullptr,\n" +
+    "    .nm_register_func = Init,\n" +
+    "    .nm_modname = \"canghui_surface_bridge\",\n" +
+    "    .nm_priv = nullptr,\n" +
+    "    .reserved = {0}\n};\n\n" +
+    "extern \"C\" __attribute__((constructor)) void RegisterCangHuiSurfaceBridge() {\n" +
+    "    napi_module_register(&canghuiSurfaceBridgeModule);\n}\n"
 }
 
 func harmonyStagePngBytes(): Array<UInt8> {
@@ -636,37 +924,50 @@ func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging
     toolchain: String, provider: String, cangjieSources: String, sourceNames: Array<String>,
     library: String, artifact: String, projectionReceipt: String,
     closure: HarmonyStageClosure, compilerVersion: String, readback: Array<String>,
-    appCheck: String, signMode: String, shipped: String): String {
+    appCheck: String, signMode: String, shipped: String, framework: String, devEco: String,
+    abi: String): String {
     let sources = ArrayList<String>()
-    for (name in sourceNames) { sources.add("\"${name}\"") }
+    for (name in sourceNames) { sources.add("\"${harmonyJsonEscape(name)}\"") }
     let joinedSources = String.join(sources.toArray(), delimiter: ", ")
+    let frameworkCommit = harmonyStageGitCommit(framework)
+    let providerCommit = harmonyStageGitCommit(provider)
+    let providerDigest = harmonyStageProjectionProviderDigest(projectionReceipt)
+    let hvigorVersion = harmonyStageToolVersion(joinPath(devEco, "tools/hvigor/bin/hvigorw"), ["--version"])
+    let javaVersion = harmonyStageToolVersion(harmonyJavaCommand(), ["-version"])
     "{\n" +
     "  \"protocol\": \"${HARMONY_STAGE_PROTOCOL}\",\n" +
-    "  \"targetPackage\": \"${manifest.harmonyTargetPackage}\",\n" +
-    "  \"entryFunction\": \"${manifest.harmonyEntryFunction}\",\n" +
-    "  \"project\": \"${project}\",\n" +
-    "  \"projectionReceipt\": \"${projectionReceipt}\",\n" +
-    "  \"projectionSources\": \"${cangjieSources}\",\n" +
+    "  \"targetPackage\": \"${harmonyJsonEscape(manifest.harmonyTargetPackage)}\",\n" +
+    "  \"entryFunction\": \"${harmonyJsonEscape(manifest.harmonyEntryFunction)}\",\n" +
+    "  \"project\": \"${harmonyJsonEscape(project)}\",\n" +
+    "  \"projectionReceipt\": \"${harmonyJsonEscape(projectionReceipt)}\",\n" +
+    "  \"projectionSources\": \"${harmonyJsonEscape(cangjieSources)}\",\n" +
     "  \"cangjieSources\": [${joinedSources}],\n" +
-    "  \"toolchain\": \"${toolchain}\",\n" +
-    "  \"compilerVersion\": \"${compilerVersion}\",\n" +
-    "  \"provider\": \"${provider}\",\n" +
-    "  \"cangjieLibrary\": \"${library}\",\n" +
+    "  \"toolchain\": \"${harmonyJsonEscape(toolchain)}\",\n" +
+    "  \"frameworkCommit\": \"${harmonyJsonEscape(frameworkCommit)}\",\n" +
+    "  \"providerCommit\": \"${harmonyJsonEscape(providerCommit)}\",\n" +
+    "  \"providerDigest\": \"${harmonyJsonEscape(providerDigest)}\",\n" +
+    "  \"targetAbi\": \"${harmonyJsonEscape(abi)}\",\n" +
+    "  \"toolVersions\": {\"cangjie\": \"${harmonyJsonEscape(compilerVersion)}\", " +
+    "\"hvigor\": \"${harmonyJsonEscape(hvigorVersion)}\", " +
+    "\"java\": \"${harmonyJsonEscape(javaVersion)}\"},\n" +
+    "  \"compilerVersion\": \"${harmonyJsonEscape(compilerVersion)}\",\n" +
+    "  \"provider\": \"${harmonyJsonEscape(provider)}\",\n" +
+    "  \"cangjieLibrary\": \"${harmonyJsonEscape(library)}\",\n" +
     "  \"cangjieLibraryBytes\": ${harmonyPackageFileSize(library)},\n" +
     "  \"cangjieLibrarySha256\": \"${harmonyPackageFileDigest(library)}\",\n" +
-    "  \"hap\": \"${artifact}\",\n" +
+    "  \"hap\": \"${harmonyJsonEscape(artifact)}\",\n" +
     "  \"hapBytes\": ${harmonyPackageFileSize(artifact)},\n" +
     "  \"hapSha256\": \"${harmonyPackageFileDigest(artifact)}\",\n" +
     "  \"nativeClosure\": [${String.join(closure.decisions.toArray(), delimiter: ", ")}],\n" +
     "  \"nativeClosureBundled\": ${closure.bundled.size},\n" +
     "  \"nativeClosureDenied\": [${String.join(closure.denied.toArray(), delimiter: ", ")}],\n" +
     "  \"readback\": [${String.join(readback, delimiter: ", ")}],\n" +
-    "  \"appCheck\": \"${appCheck}\",\n" +
-    "  \"signMode\": \"${signMode}\",\n" +
-    "  \"shippedArtifact\": \"${shipped}\",\n" +
+    "  \"appCheck\": \"${harmonyJsonEscape(appCheck)}\",\n" +
+    "  \"signMode\": \"${harmonyJsonEscape(signMode)}\",\n" +
+    "  \"shippedArtifact\": \"${harmonyJsonEscape(shipped)}\",\n" +
     "  \"stages\": [\"prepare\", \"cangjie-cross-compile\", \"arkts-project\", \"assembleHap\", " +
     "\"readback\", \"app-check\"],\n" +
-    "  \"stagingDirectory\": \"${staging}\",\n" +
+    "  \"stagingDirectory\": \"${harmonyJsonEscape(staging)}\",\n" +
     "  \"signing\": \"none (unsigned artifact)\"\n" +
     "}\n"
 }

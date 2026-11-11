@@ -86,25 +86,34 @@ Generated tree:
 ```bash
 export CANGHUI_OHOS_CANGJIE_HOME=~/.cangjie-sdk/6.1/cangjie
 export CANGHUI_HARMONY_PROVIDER=/path/to/CangHUI-provider
-/path/to/CangHui/tools/cuic/bin/cuic stage harmony . --out dist/harmony-stage
+/path/to/CangHui/tools/cuic/bin/cuic stage harmony .      # -> dist/harmony
 ```
 
-The manual steps remain useful when a product needs a custom ArkTS page.
+The generated page and bridge are the default contract; `arkts/` and `native/`
+here are the hand-written equivalents, kept as reference for products that need
+a custom page.
 
-1. Copy `host/*.ets` into the entry module (`entry/src/main/ets/host/`) and
-   merge `module.json5.fragment` into the consumer-owned `module.json5`.
-2. Copy `arkts/CangHuiSurfacePage.ets` next to the product pages and route to it
-   from the product Ability; keep identity, permissions, and signing consumer-owned.
-3. Link the provider pack: include
-   `native/provider/pack/sdk/CangHuiProviderConfig.cmake` from your native CMake
-   so `libSDL3`, `libSDL3_ttf`, `libcanghui_frame_plane`, and
-   `libcanghui_ohos_surface` resolve.
-4. Build with hvigor, sign, `hdc install`, then verify the surface replay.
+Generated page (`entry/src/main/ets/pages/Index.ets`):
 
-The ArkTS page assumes one NAPI module named `libcanghui_sample_surface.so` with
-`attachFromSurfaceId(surfaceId)`, `startSample(width, height, scaleMilli)`, and
-`surfaceDestroyed()`. Wire those three to `native/canghui_surface_bridge.cpp`
-and to `runHarmonySample(...)` from `src/entry.cj`.
+```ts
+XComponent({ id: 'canghui-surface', type: XComponentType.SURFACE,
+             libraryname: 'canghui_surface_bridge' })
+  .onLoad(() => { startApp('960', '640', '1.0') })
+```
+
+`libraryname` makes ArkUI load `libcanghui_surface_bridge.so` and hand its
+`OH_NativeXComponent` to module init, so no `surfaceId` crosses from ArkTS. The
+generated bridge registers `OnSurfaceCreated/Changed/Destroyed`, reads the vp
+size with `OH_NativeXComponent_GetXComponentSize`, publishes it through the
+provider's exported `CangHUI_OHOS_SurfacePublish`, clears with
+`CangHUI_OHOS_SurfaceClear` on destroy, and exports `surfaceState()` for device
+replay (`attached/width/height/scale/publishes/registry`).
+
+Two rules for a custom page: the provider exports only
+`CangHUI_OHOS_SurfacePublish/Read/Clear/Attached` (the generated
+`CangHuiHarmonyXComponentHost.h` ABI is not exported by
+`libcanghui_ohos_surface.so`), and ArkTS `@Entry build()` needs one container
+root. Then build with hvigor, sign, `hdc install`, and verify the surface replay.
 
 ## Failure Diagnosis
 

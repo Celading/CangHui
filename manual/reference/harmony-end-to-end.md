@@ -135,22 +135,45 @@ Then:
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony-stage
 ```
 
-Outputs:
+Outputs (`<abi>` comes from the provider pack, currently `arm64-v8a`):
 
 ```text
 Harmony staging complete (canghui.harmony-stage/v1)
 Cangjie library: <out>/cangjie/target/aarch64-linux-ohos/release/<pkg>/lib<pkg>.so
-Unsigned HAP:    <out>/<identifier>-<version>-unsigned.hap
+Unsigned HAP:    <out>/<target-package>-<abi>-unsigned.hap
 Receipt:         <out>/harmony-stage-receipt.json
 ```
 
+`--out` defaults to `<project>/dist/harmony`. With `--sign debug|material` the
+signed copy is `<out>/<target-package>-<abi>-<mode>.hap` and `shippedArtifact`
+points at it; with `--sign none` the unsigned artifact is what ships.
+
+The generated page instantiates the surface for real:
+
+```ts
+XComponent({ id: 'canghui-surface', type: XComponentType.SURFACE,
+             libraryname: 'canghui_surface_bridge' })
+  .onLoad(() => { startApp('960', '640', '1.0') })
+```
+
+`libraryname` makes ArkUI load `libcanghui_surface_bridge.so` and hand it the
+`OH_NativeXComponent`; the generated bridge registers the surface callbacks and
+publishes the window with the provider's exported `CangHUI_OHOS_SurfacePublish`
+(`Clear` on destroy, `Attached` readable through the exported `surfaceState()`).
+It links `CangHui::NativeSurface` plus `ace_napi.z ace_ndk.z` and carries no
+attach ABI of its own. The HAP readback asserts
+`libs/<abi>/libcanghui_surface_bridge.so` is present.
+
 Stages recorded in the receipt: `prepare`, `cangjie-cross-compile`,
-`arkts-project`, `assembleHap`. The artifact is unsigned by design; installing it
-on a commercial HarmonyOS device still requires Huawei-issued signing material
-(`cuic package harmony --sign material`). Version note: the staging lane needs a
-Cangjie release that supports `@When` on imports; the 1.2.0-beta.rc3 toolchain
-in `~/.cangjie-sdk/26.0` rejects conditional imports, so the default is the
-1.1.3 HarmonyOS SDK.
+`arkts-project`, `assembleHap`, `readback`, `app-check`. The receipt also carries
+`frameworkCommit`, `providerCommit`, `providerDigest`, `targetAbi`,
+`toolVersions`, the Cangjie library and HAP digests, the native-closure decision
+list, and the readback/app-check results. The artifact is unsigned by design;
+installing it on a commercial HarmonyOS device still requires Huawei-issued
+signing material (`cuic package harmony --sign material`). Version note: the
+staging lane needs a Cangjie release that supports `@When` on imports; the
+1.2.0-beta.rc3 toolchain in `~/.cangjie-sdk/26.0` rejects conditional imports,
+so the default is the 1.1.3 HarmonyOS SDK.
 
 ## Failure Diagnosis
 
@@ -161,6 +184,10 @@ in `~/.cangjie-sdk/26.0` rejects conditional imports, so the default is the
 | `Harmony provider artifact ... must be a regular file` | incomplete or symlinked provider pack | re-run `prepare-harmony.sh` |
 | `No hdc target is currently visible` | no authorized device | `hdc list targets` |
 | `arm64-v8a` link failure | Cangjie SDK lacks OHOS target modules | use an OHOS-capable SDK |
+| `library not found for -lSystem` during staging | host-side dynamic artefacts linked without the macOS SDK | cuic injects `SDKROOT` from `xcrun --show-sdk-path`; export it yourself if `xcrun` is unavailable |
+| staging hangs with no output | `cjpm` parallel `--scan-dependency` deadlock on this framework | cuic builds with `-j 1` |
+| `build method can have only one root node` | generated page returned `XComponent` directly | page wraps it in `Stack()` |
+| `undefined symbol: canghui_harmony_surface_attach` | bridge built against `CangHuiHarmonyXComponentHost.h` instead of the pack's exported ABI | call `CangHUI_OHOS_Surface*` only |
 | no picture after `frame()` | only ingress wired; no `DesktopApp` loop or SDL surface properties | follow Path A |
 
 ## Negative Cases
