@@ -1,0 +1,442 @@
+package cuic
+
+import std.collection.ArrayList
+import std.env.getVariable
+import std.fs.{Directory, File, Path, exists}
+import std.process.{ProcessRedirect, executeWithOutput}
+
+let HARMONY_STAGE_PROTOCOL = "canghui.harmony-stage/v1"
+let HARMONY_STAGE_DEFAULT_TOOLCHAIN = ""
+let HARMONY_STAGE_DEFAULT_PROVIDER = ""
+let HARMONY_STAGE_DEFAULT_DEVECO = "/Applications/DevTools/DevEco-Studio.app/Contents"
+
+/**
+ * Options for `cuic stage harmony`.
+ *
+ * Staging is the half `cuic package harmony` does not own: it materializes the
+ * consumer projection, compiles the product Cangjie sources for
+ * `aarch64-linux-ohos` with the OHOS-capable Cangjie toolchain, generates a
+ * disposable hvigor project (ArkTS shell + resources + the prebuilt Cangjie
+ * library), and runs hvigor for ArkTS compilation and HAP packing.
+ */
+struct HarmonyStageOptions {
+    var project: String = ""
+    var output: String = ""
+    var toolchain: String = ""
+    var provider: String = ""
+    var devEco: String = ""
+    var json: Bool = false
+}
+
+func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): Int64 {
+    let options = parseHarmonyStageOptions(args, start)
+    let project = if (options.project.size == 0) { resolveProject("", "") }
+        else { resolveProject(options.project, "") }
+    let manifest = loadApplicationManifest(project)
+    validateHarmonyProjectionManifest(manifest, project)
+    if (manifest.harmonyEntryFunction.isEmpty()) {
+        throw CuicError("harmony.entry-function is required for staging; declare the product " +
+            "function the generated ArkTS host starts, e.g. entry-function = \"runHarmonyApp\"")
+    }
+    if (!harmonyStageBundleNameValid(manifest.identifier)) {
+        throw CuicError("application.identifier is not a valid HarmonyOS bundle name: " +
+            "${manifest.identifier} (at least three dot-separated [A-Za-z0-9_] segments, no hyphen)")
+    }
+    if (!isApplicationIdentifier(manifest.harmonyEntryFunction)) {
+        throw CuicError("harmony.entry-function must be a safe Cangjie identifier")
+    }
+    let staging = if (options.output.size == 0) { joinPath(project, "dist/harmony-stage") }
+        else { absoluteHarmonyPath(project, options.output) }
+    let toolchain = if (options.toolchain.size == 0) { harmonyStageToolchain() } else { options.toolchain }
+    let provider = if (options.provider.size == 0) { harmonyStageProvider() } else { options.provider }
+    let devEco = if (options.devEco.size == 0) { HARMONY_STAGE_DEFAULT_DEVECO } else { options.devEco }
+    validateHarmonyStageInputs(toolchain, provider, devEco)
+
+    // 1. Materialize the projection (idempotent, receipt-checked by the prepare lane).
+    let receiptPath = prepareHarmonyProjection(project, framework, manifest, providerRoot: provider)
+    let projection = harmonyProjectionOutput(project, manifest)
+    let cangjieSources = joinPath(projection, "cangjie/src")
+    let hostTemplates = joinPath(projection, "host")
+    if (!exists(cangjieSources) || !exists(hostTemplates)) {
+        throw CuicError("projection output is incomplete: ${projection}")
+    }
+
+    // 2. Disposable Cangjie module that compiles the product for aarch64-linux-ohos.
+    let cangjieRoot = joinPath(staging, "cangjie")
+    resetHarmonyStageDirectory(cangjieRoot)
+    let sourceNames = copyHarmonyStageTree(cangjieSources, joinPath(cangjieRoot, "src"))
+    writeHarmonyStageText(joinPath(cangjieRoot, "cjpm.toml"),
+        harmonyStageCjpmToml(manifest, framework, toolchain))
+    writeHarmonyStageText(joinPath(cangjieRoot, "src/canghui_stage_entry.cj"),
+        harmonyStageEntryGlue(manifest))
+    let (compileCode, _, compileError) = harmonyStageCangjie(cangjieRoot, toolchain, provider, devEco)
+    if (compileCode != 0) {
+        throw CuicError("Cangjie staging compile failed (exit ${compileCode})\n${compileError}")
+    }
+    let library = harmonyStageLibraryPath(cangjieRoot, manifest)
+    if (!exists(library)) {
+        throw CuicError("Cangjie staging produced no shared library at ${library}")
+    }
+
+    // 3. Disposable hvigor project: ArkTS shell only, Cangjie library prebuilt.
+    let hapRoot = joinPath(staging, "hap")
+    resetHarmonyStageDirectory(hapRoot)
+    harmonyStageHvigorProject(hapRoot, project, manifest, hostTemplates, library)
+    let (packCode, _, packError) = harmonyStageHvigor(hapRoot, devEco)
+    if (packCode != 0) {
+        throw CuicError("hvigor assembleHap failed (exit ${packCode})\n${packError}")
+    }
+    let built = harmonyStageBuiltHap(hapRoot)
+    let artifact = joinPath(staging,
+        "${manifest.identifier}-${manifest.version}-unsigned.hap")
+    File.writeTo(artifact, File.readFrom(built))
+
+    let receiptFile = joinPath(staging, "harmony-stage-receipt.json")
+    let receipt = harmonyStageReceipt(manifest, project, staging, toolchain, provider,
+        cangjieSources, sourceNames, library, artifact, receiptPath)
+    writeHarmonyStageText(receiptFile, receipt)
+    if (options.json) {
+        println(receipt)
+    } else {
+        println("Harmony staging complete (${HARMONY_STAGE_PROTOCOL})")
+        println("Cangjie library: ${library}")
+        println("Unsigned HAP: ${artifact}")
+        println("Receipt: ${receiptFile}")
+    }
+    0
+}
+
+func parseHarmonyStageOptions(args: Array<String>, start: Int64): HarmonyStageOptions {
+    var options = HarmonyStageOptions()
+    var index = start
+    while (index < args.size) {
+        let arg = args[index]
+        if (arg == "--out" || arg == "--toolchain" || arg == "--provider" || arg == "--deveco") {
+            if (index + 1 >= args.size) { throw CuicError("${arg} requires a value") }
+            let value = args[index + 1]
+            if (arg == "--out") { options.output = value }
+            else if (arg == "--toolchain") { options.toolchain = value }
+            else if (arg == "--provider") { options.provider = value }
+            else { options.devEco = value }
+            index += 2
+            continue
+        }
+        if (arg == "--json") { options.json = true; index += 1; continue }
+        if (startsWithText(arg, "-")) { throw CuicError("unsupported stage option '${arg}'") }
+        if (!options.project.isEmpty()) { throw CuicError("stage accepts at most one project path") }
+        options.project = arg
+        index += 1
+    }
+    options
+}
+
+func harmonyStageBundleNameValid(identifier: String): Bool {
+    let segments = identifier.split(".")
+    if (segments.size < 3) { return false }
+    for (segment in segments) {
+        if (segment.isEmpty()) { return false }
+        for (ch in segment.toRuneArray()) {
+            let ok = (ch >= r'a' && ch <= r'z') || (ch >= r'A' && ch <= r'Z') ||
+                (ch >= r'0' && ch <= r'9') || ch == r'_'
+            if (!ok) { return false }
+        }
+    }
+    true
+}
+
+func harmonyStageToolchain(): String {
+    let configured = getVariable("CANGHUI_OHOS_CANGJIE_HOME")
+    if (configured.isSome() && !configured.getOrThrow().isEmpty()) { return configured.getOrThrow() }
+    HARMONY_STAGE_DEFAULT_TOOLCHAIN
+}
+
+func harmonyStageProvider(): String {
+    let configured = getVariable("CANGHUI_HARMONY_PROVIDER")
+    if (configured.isSome() && !configured.getOrThrow().isEmpty()) { return configured.getOrThrow() }
+    HARMONY_STAGE_DEFAULT_PROVIDER
+}
+
+func validateHarmonyStageInputs(toolchain: String, provider: String, devEco: String): Unit {
+    if (!exists(joinPath(toolchain, "build-tools/tools/bin/cjpm"))) {
+        throw CuicError("OHOS-capable Cangjie toolchain not found: ${toolchain} " +
+            "(expected build-tools/tools/bin/cjpm; set CANGHUI_OHOS_CANGJIE_HOME)")
+    }
+    if (!exists(joinPath(provider, "sdl/.sdl3-ohos"))) {
+        throw CuicError("Harmony provider pack not prepared: ${provider}/sdl/.sdl3-ohos " +
+            "(set CANGHUI_HARMONY_PROVIDER)")
+    }
+    if (!exists(joinPath(devEco, "tools/hvigor/bin/hvigorw"))) {
+        throw CuicError("hvigor not found under ${devEco}")
+    }
+    if (!exists(joinPath(devEco, "sdk/default/openharmony/native/sysroot"))) {
+        throw CuicError("OpenHarmony native sysroot not found under ${devEco}/sdk/default")
+    }
+}
+
+func resetHarmonyStageDirectory(path: String): Unit {
+    if (exists(path)) {
+        // Disposable staging directory: always start clean so a failed run cannot
+        // leave a half-built project behind.
+        let (code, _, err) = executeWithOutput("/bin/rm", ["-rf", path],
+            stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe)
+        if (code != 0) { throw CuicError("cannot reset staging directory ${path}: ${err}") }
+    }
+    Directory.create(path, recursive: true)
+}
+
+func copyHarmonyStageTree(source: String, target: String): Array<String> {
+    Directory.create(target, recursive: true)
+    let names = ArrayList<String>()
+    for (entry in Directory.readFrom(source)) {
+        if (entry.isDirectory()) { continue }
+        if (!entry.name.endsWith(".cj")) { continue }
+        File.writeTo(joinPath(target, entry.name),
+            File.readFrom(joinPath(source, entry.name)))
+        names.add(entry.name)
+    }
+    names.toArray()
+}
+
+func writeHarmonyStageText(path: String, text: String): Unit {
+    let parent = dirnameOf(path)
+    if (!parent.isEmpty() && !exists(parent)) { Directory.create(parent, recursive: true) }
+    File.writeTo(path, text.toArray())
+}
+
+func harmonyStageCjpmToml(manifest: ApplicationManifest, framework: String, toolchain: String): String {
+    let providerLibs = joinPath(toolchain, "api/lib/linux_ohos_aarch64_cjnative/ohos")
+    let targetOptions = "-B \\\"\${DEVECO_CANGJIE_HOME}/build-tools/third_party/llvm/bin\\\" " +
+        "-B \\\"\${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\\\" " +
+        "-L \\\"\${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\\\" " +
+        "-L \\\"\${DEVECO_OH_NATIVE_HOME}/llvm/lib/clang/15.0.4/lib/aarch64-linux-ohos\\\" " +
+        "-L \\\"\${DEVECO_OH_NATIVE_HOME}/llvm/lib/aarch64-linux-ohos\\\" " +
+        "--sysroot \\\"\${DEVECO_OH_NATIVE_HOME}/sysroot\\\""
+    "[package]\n" +
+    "cjc-version = \"1.0.5\"\n" +
+    "name = \"${manifest.harmonyTargetPackage}\"\n" +
+    "version = \"${manifest.version}\"\n" +
+    "output-type = \"dynamic\"\n" +
+    "src-dir = \"./src\"\n" +
+    "description = \"CangHui Harmony staging module\"\n\n" +
+    "[dependencies]\n" +
+    "chui = { path = \"${framework}\" }\n\n" +
+    "[target.aarch64-linux-ohos]\n" +
+    "compile-option = \"${targetOptions}\"\n\n" +
+    "[target.aarch64-linux-ohos.bin-dependencies]\n" +
+    "path-option = [\"${providerLibs}\"]\n" +
+    "package-option = {}\n"
+}
+
+func harmonyStageEntryGlue(manifest: ApplicationManifest): String {
+    "package ${manifest.harmonyTargetPackage}\n\n" +
+    "// Generated by `cuic stage harmony`. Bridges the ArkTS host to the product\n" +
+    "// entry function declared as harmony.entry-function.\n" +
+    "import ohos.ark_interop.{JSModule, JSContext, JSCallInfo, JSValue}\n" +
+    "import std.convert.*\n\n" +
+    "const STAGING_ENTRY_FUNCTION = \"${manifest.harmonyEntryFunction}\"\n\n" +
+    "func startApp(runtime: JSContext, callInfo: JSCallInfo): JSValue {\n" +
+    "    let width = Int32.parse(callInfo[0].toString())\n" +
+    "    let height = Int32.parse(callInfo[1].toString())\n" +
+    "    let scale = Float32.parse(callInfo[2].toString())\n" +
+    "    ${manifest.harmonyEntryFunction}(width, height, scale)\n" +
+    "    runtime.string(\"started\").toJSValue()\n" +
+    "}\n\n" +
+    "let EXPORT_MODULE = JSModule.registerModule {\n" +
+    "    runtime, exports =>\n" +
+    "        exports[\"startApp\"] = runtime.function(startApp).toJSValue()\n" +
+    "}\n"
+}
+
+func harmonyStageCangjie(root: String, toolchain: String, provider: String,
+    devEco: String): (Int64, String, String) {
+    let cangjieHome = joinPath(toolchain, "build-tools")
+    let cangjieBin = joinPath(toolchain, "build-tools/bin")
+    let ohNative = joinPath(devEco, "sdk/default/openharmony/native")
+    let cjpm = joinPath(toolchain, "build-tools/tools/bin/cjpm")
+    let targetDir = joinPath(root, "target")
+    let (code, out, err) = executeWithOutput("/usr/bin/env", [
+        "CANGJIE_HOME=${cangjieHome}",
+        "PATH=${cangjieBin}:/usr/bin:/bin:/usr/sbin:/sbin",
+        "DEVECO_CANGJIE_HOME=${toolchain}",
+        "DEVECO_OH_NATIVE_HOME=${ohNative}",
+        "CANGHUI_HARMONY_PROVIDER=${provider}",
+        cjpm, "build",
+        "--target", "aarch64-linux-ohos", "--target-dir", targetDir],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe,
+        workingDirectory: Some(Path(root)))
+    (code, String.fromUtf8(out), String.fromUtf8(err))
+}
+
+func harmonyStageLibraryPath(root: String, manifest: ApplicationManifest): String {
+    joinPath(root, "target/aarch64-linux-ohos/release/${manifest.harmonyTargetPackage}/" +
+        "lib${manifest.harmonyTargetPackage}.so")
+}
+
+func harmonyStageHvigorProject(root: String, project: String, manifest: ApplicationManifest,
+    hostTemplates: String, library: String): Unit {
+    let appJson = "{\n  \"app\": {\n    \"bundleName\": \"${manifest.identifier}\",\n" +
+        "    \"vendor\": \"${manifest.publisher}\",\n    \"versionCode\": 1000000,\n" +
+        "    \"versionName\": \"${manifest.version}\",\n" +
+        "    \"icon\": \"\$media:app_icon\",\n    \"label\": \"\$string:app_name\"\n  }\n}\n"
+    writeHarmonyStageText(joinPath(root, "AppScope/app.json5"), appJson)
+    writeHarmonyStageText(joinPath(root, "AppScope/resources/base/element/string.json"),
+        "{\"string\":[{\"name\":\"app_name\",\"value\":\"${manifest.name}\"}]}")
+    writeHarmonyStageBinary(joinPath(root, "AppScope/resources/base/media/app_icon.png"),
+        harmonyStagePngBytes())
+    writeHarmonyStageText(joinPath(root, "build-profile.json5"), harmonyStageRootBuildProfile())
+    writeHarmonyStageText(joinPath(root, "hvigorfile.ts"),
+        "import { appTasks } from '@ohos/hvigor-ohos-plugin';\n" +
+        "export default { system: appTasks, plugins: [] }\n")
+    writeHarmonyStageText(joinPath(root, "oh-package.json5"),
+        "{\n  \"modelVersion\": \"6.1.0\",\n  \"description\": \"${manifest.name}\",\n" +
+        "  \"dependencies\": {}\n}\n")
+    writeHarmonyStageText(joinPath(root, "hvigor/hvigor-config.json5"),
+        "{\n  \"modelVersion\": \"6.1.0\",\n  \"dependencies\": {},\n  \"execution\": {},\n" +
+        "  \"logging\": {},\n  \"debugging\": {},\n  \"nodeOptions\": {}\n}\n")
+
+    let entry = joinPath(root, "entry")
+    writeHarmonyStageText(joinPath(entry, "build-profile.json5"),
+        "{\n  \"apiType\": \"stageMode\",\n  \"buildOption\": {},\n" +
+        "  \"targets\": [{ \"name\": \"default\" }]\n}\n")
+    writeHarmonyStageText(joinPath(entry, "hvigorfile.ts"),
+        "import { hapTasks } from '@ohos/hvigor-ohos-plugin';\n" +
+        "export default { system: hapTasks, plugins: [] }\n")
+    writeHarmonyStageText(joinPath(entry, "oh-package.json5"),
+        "{\n  \"name\": \"entry\",\n  \"version\": \"1.0.0\",\n  \"main\": \"\",\n" +
+        "  \"dependencies\": {}\n}\n")
+    writeHarmonyStageText(joinPath(entry, "src/main/module.json5"),
+        harmonyStageModuleJson(manifest))
+    writeHarmonyStageText(joinPath(entry, "src/main/resources/base/element/string.json"),
+        "{\"string\":[{\"name\":\"module_desc\",\"value\":\"${manifest.name}\"}," +
+        "{\"name\":\"app_name\",\"value\":\"${manifest.name}\"}]}")
+    writeHarmonyStageText(joinPath(entry, "src/main/resources/base/element/color.json"),
+        "{\"color\":[{\"name\":\"start_window_background\",\"value\":\"#FFFFFF\"}]}")
+    writeHarmonyStageText(joinPath(entry, "src/main/resources/base/profile/main_pages.json"),
+        "{\"src\":[\"pages/Index\"]}")
+    writeHarmonyStageBinary(joinPath(entry, "src/main/resources/base/media/app_icon.png"),
+        harmonyStagePngBytes())
+    let libraryName = "lib${manifest.harmonyTargetPackage}.so"
+    writeHarmonyStageText(joinPath(entry, "src/main/ets/pages/Index.ets"),
+        harmonyStagePage(libraryName))
+    writeHarmonyStageText(joinPath(entry, "src/main/ets/entryability/EntryAbility.ets"),
+        harmonyStageEntryAbility())
+    // Copy the generated host templates next to the page (the ArkTS-side contract).
+    for (name in ["CangHuiHost.ets", "CangHuiTextInputHost.ets", "CangHuiAbilityHost.ets"]) {
+        let source = joinPath(hostTemplates, name)
+        if (!exists(source)) { throw CuicError("projection host template missing: ${source}") }
+        writeHarmonyStageBinary(joinPath(entry, "src/main/ets/host/${name}"),
+            File.readFrom(source))
+    }
+    writeHarmonyStageBinary(joinPath(entry, "libs/arm64-v8a/${libraryName}"),
+        File.readFrom(library))
+}
+
+func harmonyStageRootBuildProfile(): String {
+    "{\n  \"app\": {\n    \"products\": [\n      {\n        \"name\": \"default\",\n" +
+    "        \"targetSdkVersion\": \"6.1.0(23)\",\n" +
+    "        \"compatibleSdkVersion\": \"6.0.2(22)\",\n" +
+    "        \"runtimeOS\": \"HarmonyOS\"\n      }\n    ],\n" +
+    "    \"buildModeSet\": [{ \"name\": \"debug\" }, { \"name\": \"release\" }]\n  },\n" +
+    "  \"modules\": [\n    {\n      \"name\": \"entry\",\n      \"srcPath\": \"./entry\",\n" +
+    "      \"targets\": [{ \"name\": \"default\", \"applyToProducts\": [\"default\"] }]\n    }\n  ]\n}\n"
+}
+
+func harmonyStageModuleJson(manifest: ApplicationManifest): String {
+    "{\n  \"module\": {\n    \"name\": \"entry\",\n    \"type\": \"entry\",\n" +
+    "    \"description\": \"\$string:module_desc\",\n" +
+    "    \"mainElement\": \"EntryAbility\",\n" +
+    "    \"deviceTypes\": [\"phone\", \"tablet\", \"2in1\"],\n" +
+    "    \"deliveryWithInstall\": true,\n    \"installationFree\": false,\n" +
+    "    \"pages\": \"\$profile:main_pages\",\n" +
+    "    \"abilities\": [\n      {\n        \"name\": \"EntryAbility\",\n" +
+    "        \"srcEntry\": \"./ets/entryability/EntryAbility.ets\",\n" +
+    "        \"description\": \"\$string:module_desc\",\n" +
+    "        \"icon\": \"\$media:app_icon\",\n        \"label\": \"\$string:app_name\",\n" +
+    "        \"startWindowIcon\": \"\$media:app_icon\",\n" +
+    "        \"startWindowBackground\": \"\$color:start_window_background\",\n" +
+    "        \"exported\": true,\n        \"skills\": [\n          {\n" +
+    "            \"entities\": [\"entity.system.home\"],\n" +
+    "            \"actions\": [\"ohos.want.action.home\"]\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+}
+
+func harmonyStagePage(libraryName: String): String {
+    "// Generated by `cuic stage harmony`. The ArkTS side owns the XComponent host;\n" +
+    "// CangHui owns the renderer started through the generated entry glue.\n" +
+    "import { startApp } from '${libraryName}';\n\n" +
+    "@Entry\n@Component\nstruct Index {\n  build() {\n" +
+    "    Column() {\n      Text('CangHui')\n    }\n" +
+    "    .width('100%')\n    .height('100%')\n" +
+    "    .onAppear(() => { startApp('960', '640', '1.0') })\n  }\n}\n"
+}
+
+func harmonyStageEntryAbility(): String {
+    "import UIAbility from '@ohos.app.ability.UIAbility';\n" +
+    "import window from '@ohos.window';\n\n" +
+    "export default class EntryAbility extends UIAbility {\n" +
+    "  onCreate(): void {}\n" +
+    "  onWindowStageCreate(windowStage: window.WindowStage): void {\n" +
+    "    windowStage.loadContent('pages/Index');\n  }\n" +
+    "  onWindowStageDestroy(): void {}\n  onForeground(): void {}\n" +
+    "  onBackground(): void {}\n  onDestroy(): void {}\n}\n"
+}
+
+func harmonyStagePngBytes(): Array<UInt8> {
+    [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,
+     0,0,0,10,73,68,65,84,120,156,99,0,1,0,0,5,0,1,13,10,45,180,0,0,0,0,73,69,78,68,174,66,96,130]
+}
+
+func writeHarmonyStageBinary(path: String, bytes: Array<UInt8>): Unit {
+    let parent = dirnameOf(path)
+    if (!parent.isEmpty() && !exists(parent)) { Directory.create(parent, recursive: true) }
+    File.writeTo(path, bytes)
+}
+
+func harmonyStageHvigor(root: String, devEco: String): (Int64, String, String) {
+    let devEcoSdk = joinPath(devEco, "sdk")
+    let hvigor = joinPath(devEco, "tools/hvigor/bin/hvigorw")
+    let (code, out, err) = executeWithOutput("/usr/bin/env", [
+        "DEVECO_SDK_HOME=${devEcoSdk}",
+        hvigor, "assembleHap",
+        "--mode", "module", "-p", "product=default", "-p", "buildMode=debug", "--no-daemon"],
+        stdIn: ProcessRedirect.Inherit, stdOut: ProcessRedirect.Pipe, stdErr: ProcessRedirect.Pipe,
+        workingDirectory: Some(Path(root)))
+    (code, String.fromUtf8(out), String.fromUtf8(err))
+}
+
+func harmonyStageBuiltHap(root: String): String {
+    let path = joinPath(root, "entry/build/default/outputs/default/entry-default-unsigned.hap")
+    if (!exists(path)) { throw CuicError("hvigor reported success but produced no HAP: ${path}") }
+    path
+}
+
+func harmonyStageReceipt(manifest: ApplicationManifest, project: String, staging: String,
+    toolchain: String, provider: String, cangjieSources: String, sourceNames: Array<String>,
+    library: String, artifact: String, projectionReceipt: String): String {
+    let sources = ArrayList<String>()
+    for (name in sourceNames) { sources.add("\"${name}\"") }
+    let joinedSources = String.join(sources.toArray(), delimiter: ", ")
+    "{\n" +
+    "  \"protocol\": \"${HARMONY_STAGE_PROTOCOL}\",\n" +
+    "  \"targetPackage\": \"${manifest.harmonyTargetPackage}\",\n" +
+    "  \"entryFunction\": \"${manifest.harmonyEntryFunction}\",\n" +
+    "  \"project\": \"${project}\",\n" +
+    "  \"projectionReceipt\": \"${projectionReceipt}\",\n" +
+    "  \"projectionSources\": \"${cangjieSources}\",\n" +
+    "  \"cangjieSources\": [${joinedSources}],\n" +
+    "  \"toolchain\": \"${toolchain}\",\n" +
+    "  \"provider\": \"${provider}\",\n" +
+    "  \"cangjieLibrary\": \"${library}\",\n" +
+    "  \"cangjieLibraryBytes\": ${harmonyPackageFileSize(library)},\n" +
+    "  \"cangjieLibrarySha256\": \"${harmonyPackageFileDigest(library)}\",\n" +
+    "  \"hap\": \"${artifact}\",\n" +
+    "  \"hapBytes\": ${harmonyPackageFileSize(artifact)},\n" +
+    "  \"hapSha256\": \"${harmonyPackageFileDigest(artifact)}\",\n" +
+    "  \"stages\": [\"prepare\", \"cangjie-cross-compile\", \"arkts-project\", \"assembleHap\"],\n" +
+    "  \"stagingDirectory\": \"${staging}\",\n" +
+    "  \"signing\": \"none (unsigned artifact)\"\n" +
+    "}\n"
+}
+
+func harmonyPackageFileSize(path: String): Int64 {
+    File.readFrom(path).size
+}

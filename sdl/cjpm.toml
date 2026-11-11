@@ -9,3 +9,11 @@ license = "Apache-2.0"
 [ffi.c]
 SDL3 = { path = "./.sdl3" }
 SDL3_ttf = { path = "./.sdl3" }
+
+# Cross-compilation target for HarmonyOS packaging (`cuic stage harmony`).
+# Device-side SDL libraries come from the prepared provider pack.
+[target.aarch64-linux-ohos]
+compile-option = "-B \"${DEVECO_CANGJIE_HOME}/build-tools/third_party/llvm/bin\" -B \"${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\" -L \"${DEVECO_OH_NATIVE_HOME}/sysroot/usr/lib/aarch64-linux-ohos\" -L \"${DEVECO_OH_NATIVE_HOME}/llvm/lib/clang/15.0.4/lib/aarch64-linux-ohos\" -L \"${DEVECO_OH_NATIVE_HOME}/llvm/lib/aarch64-linux-ohos\" --sysroot \"${DEVECO_OH_NATIVE_HOME}/sysroot\""
+[target.aarch64-linux-ohos.ffi.c]
+SDL3 = { path = "${CANGHUI_HARMONY_PROVIDER}/sdl/.sdl3-ohos" }
+SDL3_ttf = { path = "${CANGHUI_HARMONY_PROVIDER}/sdl/.sdl3-ohos" }

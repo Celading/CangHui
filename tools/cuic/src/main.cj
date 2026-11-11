@@ -98,6 +98,12 @@ func runCuicInternal(args: Array<String>, allowProjectScripts: Bool): Int64 {
         }
         return applicationPackagingCommand(args, 2)
     }
+    if (command == "stage") {
+        if (args.size <= 2 || args[2] != "harmony") {
+            throw CuicError("stage currently supports only 'harmony'")
+        }
+        return harmonyStageCommand(args, 3, frameworkForCurrentCommand())
+    }
     if (command == "prepare") {
         if (args.size <= 2 || args[2] != "harmony") {
             throw CuicError("prepare currently supports only 'harmony'")
@@ -400,6 +406,7 @@ func helpText(): String {
     "  cuic package run [macos] <trusted.app> [-- <app args...>] (no build or SDK environment)\n" +
     "  cuic package installer windows [project] --payload <dir> --entry <app.exe> --output <new-dir> [--mode install|portable] [--engine-bundle <dir>] [--honor-system]\n" +
     "  cuic prnt macos --artifact <trusted.app> [--output <file.png>] [--frames <count>] [--window <semantic-id>] [-- <app args...>]\n" +
+    "  cuic stage harmony [project] [--out <dir>] [--toolchain <cangjie-sdk-root>] [--provider <pack-dir>] [--json]\n" +
     "  cuic prepare harmony [project] [--provider <pack-dir>] [--json]\n" +
     "  cuic build [platform] [project] [--mode release|debug] [--jobs 1..256]\n" +
     "  cuic test [platform] [project] [--mode release|debug] [--jobs 1..256]\n" +

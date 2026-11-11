@@ -11,7 +11,14 @@ internal func renderProbeObservation(snapshot: DesignSnapshot, baseline: DesignS
     for (node in snapshot.nodes) {
         if (selectedId.isEmpty() || node.id == selectedId || node.parentId == selectedId) { selected.add(node) }
     }
-    let found = selectedId.isEmpty() || snapshot.nodes.any({n => n.id == selectedId})
+    // Written as a loop rather than `Array.any`: the HarmonyOS Cangjie toolchain
+    // (1.2.0-beta.rc3) does not expose that member, and the loop is equivalent here.
+    var found = selectedId.isEmpty()
+    if (!found) {
+        for (node in snapshot.nodes) {
+            if (node.id == selectedId) { found = true; break }
+        }
+    }
     let success = ok && found
     let audit = UiHealthAudit.analyze(snapshot)
     let out = StringBuilder()

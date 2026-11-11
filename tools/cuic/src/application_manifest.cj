@@ -26,6 +26,7 @@ class ApplicationManifest {
     let harmonyTargetPackage: String
     let harmonyOutput: String
     let harmonyTransforms: Array<String>
+    let harmonyEntryFunction: String
 
     init(name: String, identifier: String, version: String, publisher: String,
         applicationIcon: String, statusItemIcon: String, notificationIcon: String,
@@ -33,7 +34,7 @@ class ApplicationManifest {
         singleInstance: Bool, statusItem: Bool, notifications: Bool, settings: Bool,
         harmonySourceRoots!: Array<String> = [], harmonyExclude!: Array<String> = [],
         harmonyTargetPackage!: String = "", harmonyOutput!: String = "",
-        harmonyTransforms!: Array<String> = []) {
+        harmonyTransforms!: Array<String> = [], harmonyEntryFunction!: String = "") {
         this.name = name
         this.identifier = identifier
         this.version = version
@@ -53,6 +54,7 @@ class ApplicationManifest {
         this.harmonyTargetPackage = harmonyTargetPackage
         this.harmonyOutput = harmonyOutput
         this.harmonyTransforms = harmonyTransforms
+        this.harmonyEntryFunction = harmonyEntryFunction
     }
 }
 
@@ -239,6 +241,7 @@ func parseApplicationManifest(text: String): ApplicationManifest {
     var harmonyTargetPackage = ""
     var harmonyOutput = ""
     var harmonyTransforms = ArrayList<String>()
+    var harmonyEntryFunction = ""
     let seen = ArrayList<String>()
     var lineNumber: Int64 = 0
     for (rawLine in text.split("\n")) {
@@ -300,6 +303,7 @@ func parseApplicationManifest(text: String): ApplicationManifest {
                 let parsed = parseManifestString(value, lineNumber)
                 if (key == "target-package") { harmonyTargetPackage = parsed }
                 else if (key == "output") { harmonyOutput = parsed }
+                else if (key == "entry-function") { harmonyEntryFunction = parsed }
                 else { throw CuicError("unsupported harmony key '${key}' at line ${lineNumber}") }
             }
         }
@@ -309,7 +313,7 @@ func parseApplicationManifest(text: String): ApplicationManifest {
         resources.toArray(), singleInstance, statusItem, notifications, settings,
         harmonySourceRoots: harmonySourceRoots.toArray(), harmonyExclude: harmonyExclude.toArray(),
         harmonyTargetPackage: harmonyTargetPackage, harmonyOutput: harmonyOutput,
-        harmonyTransforms: harmonyTransforms.toArray())
+        harmonyTransforms: harmonyTransforms.toArray(), harmonyEntryFunction: harmonyEntryFunction)
 }
 
 func validateApplicationManifest(manifest: ApplicationManifest, project: String): Unit {

@@ -110,6 +110,28 @@ Receipt: {"protocol":"canghui.harmony-projection/v1", ... ,
 
 可运行的最小样本：[`manual/samples/harmony-xcomponent-min`](../samples/harmony-xcomponent-min/README.md)。
 
+## 不用 DevEco 工程直接出 HAP（staging）
+
+`cuic stage harmony` 负责 `cuic package harmony` 不做的那一半：把产品 Cangjie 源码编到
+`aarch64-linux-ohos`，生成一次性 hvigor 工程（ArkTS 壳、资源、预编译 Cangjie 库），
+hvigor 只负责 ArkTS 编译与 HAP 打包。
+
+前置：OHOS 版仓颉 SDK（默认 `~/.cangjie-sdk/6.1/cangjie`，可用
+`CANGHUI_OHOS_CANGJIE_HOME` 覆盖）、已准备的 provider pack（`CANGHUI_HARMONY_PROVIDER`）、
+DevEco hvigor 与 OpenHarmony sysroot。产品需在 `canghui.toml` 声明
+`entry-function = "runHarmonyApp"`（`public (Int32, Int32, Float32) -> Unit`）。
+
+```bash
+"$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony-stage
+# <out>/cangjie/target/aarch64-linux-ohos/release/<pkg>/lib<pkg>.so
+# <out>/<identifier>-<version>-unsigned.hap
+# <out>/harmony-stage-receipt.json
+```
+
+产物按设计是 unsigned；商用设备安装仍需华为签发材料（`cuic package harmony --sign material`）。
+注意：staging 需要支持 `@When` 条件导入的仓颉版本；`~/.cangjie-sdk/26.0`（1.2.0-beta.rc3）
+会拒绝条件导入，因此默认使用 1.1.3 HarmonyOS SDK。
+
 ## 六、失败诊断
 
 | 现象 | 原因 | 处理 |

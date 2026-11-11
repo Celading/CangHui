@@ -1,6 +1,6 @@
 [application]
 name = "CangHui Harmony XComponent Minimal"
-identifier = "dev.canghui.sample.harmony-min"
+identifier = "dev.canghui.sample.harmony"
 version = "0.1.0"
 publisher = ""
 
@@ -18,3 +18,4 @@ source-roots = ["src"]
 exclude = ["src/main.cj"]
 target-package = "canghui_harmony_min"
 output = ".canghui/generated/harmony"
+entry-function = "runHarmonySample"

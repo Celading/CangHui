@@ -1,6 +1,6 @@
 package canghui_harmony_min
 
-import chui.{Button, FontSizes, HStack, Label, VStack}
+import chui.{FontSizes, Label, LengthUnits, VStack}
 
 /**
  * Minimal product view. Replace it with the real product content; the host
@@ -9,9 +9,6 @@ import chui.{Button, FontSizes, HStack, Label, VStack}
 func sampleView(): Unit {
     VStack {
         Label("CangHui · Harmony XComponent sample").fontSize(FontSizes.TITLE)
-        HStack {
-            Button("Renderer attached") { => }
-            Button("Frame loop running") { => }
-        }
+        Label("Renderer attached · frame loop running")
     }.spacing(12.vp).padding(16.vp)
 }

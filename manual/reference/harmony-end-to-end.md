@@ -105,6 +105,53 @@ framework-repo ArkTS/HAP adapter check `blocked` (the framework ships no HAP hos
 
 Runnable sample: [`manual/samples/harmony-xcomponent-min`](../samples/harmony-xcomponent-min/README.md).
 
+## Staging a HAP Without a DevEco Project
+
+`cuic stage harmony` owns the half `cuic package harmony` does not: it compiles
+the product Cangjie sources for `aarch64-linux-ohos`, generates a disposable
+hvigor project (ArkTS shell, resources, the prebuilt Cangjie library) and runs
+hvigor only for ArkTS compilation and HAP packing.
+
+Prerequisites, all discoverable from files:
+
+| Need | Default / override |
+| --- | --- |
+| OHOS-capable Cangjie SDK (must expose `build-tools/tools/bin/cjpm` and `api/lib/linux_ohos_aarch64_cjnative`) | `~/.cangjie-sdk/6.1/cangjie`, override `CANGHUI_OHOS_CANGJIE_HOME` |
+| Prepared provider pack (`sdl/.sdl3-ohos` with 4 `.so` files) | `CANGHUI_HARMONY_PROVIDER` |
+| DevEco hvigor + OpenHarmony sysroot | `/Applications/DevTools/DevEco-Studio.app/Contents`, override `--deveco` |
+
+The product must declare the function the generated host starts:
+
+```toml
+[harmony]
+source-roots = ["src"]
+target-package = "my_product"
+entry-function = "runHarmonyApp"   # public (Int32, Int32, Float32) -> Unit
+```
+
+Then:
+
+```bash
+"$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony-stage
+```
+
+Outputs:
+
+```text
+Harmony staging complete (canghui.harmony-stage/v1)
+Cangjie library: <out>/cangjie/target/aarch64-linux-ohos/release/<pkg>/lib<pkg>.so
+Unsigned HAP:    <out>/<identifier>-<version>-unsigned.hap
+Receipt:         <out>/harmony-stage-receipt.json
+```
+
+Stages recorded in the receipt: `prepare`, `cangjie-cross-compile`,
+`arkts-project`, `assembleHap`. The artifact is unsigned by design; installing it
+on a commercial HarmonyOS device still requires Huawei-issued signing material
+(`cuic package harmony --sign material`). Version note: the staging lane needs a
+Cangjie release that supports `@When` on imports; the 1.2.0-beta.rc3 toolchain
+in `~/.cangjie-sdk/26.0` rejects conditional imports, so the default is the
+1.1.3 HarmonyOS SDK.
+
 ## Failure Diagnosis
 
 | Symptom | Cause | Fix |

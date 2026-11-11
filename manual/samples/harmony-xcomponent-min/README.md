@@ -81,6 +81,16 @@ Generated tree:
 
 ## Turning It Into a HAP
 
+`cuic stage harmony` automates steps 1–4 below and produces an unsigned HAP:
+
+```bash
+export CANGHUI_OHOS_CANGJIE_HOME=~/.cangjie-sdk/6.1/cangjie
+export CANGHUI_HARMONY_PROVIDER=/path/to/CangHUI-provider
+/path/to/CangHui/tools/cuic/bin/cuic stage harmony . --out dist/harmony-stage
+```
+
+The manual steps remain useful when a product needs a custom ArkTS page.
+
 1. Copy `host/*.ets` into the entry module (`entry/src/main/ets/host/`) and
    merge `module.json5.fragment` into the consumer-owned `module.json5`.
 2. Copy `arkts/CangHuiSurfacePage.ets` next to the product pages and route to it
