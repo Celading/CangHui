@@ -77,6 +77,14 @@ HEAD 的新特性默认为已在鸿蒙验证。
 
 ## 五、从干净工作区开始的命令阶梯
 
+工程必须自己声明框架依赖。`CANGHUI_FRAMEWORK_ROOT` 只给 CLI 内部定位框架用，**不能**替放在
+框架目录之外的工程解析 `chui`；把样例拷出来用时，`cjpm.toml` 要写绝对路径：
+
+```toml
+[dependencies]
+chui = { path = "/path/to/CangHui" }
+```
+
 ```bash
 # 0. 两个 checkout
 export CANGHUI_FRAMEWORK_ROOT=/path/to/CangHui
@@ -88,13 +96,16 @@ export CANGHUI_PROVIDER=/path/to/CangHUI-provider
 # 2. 用仓库内的 cuic（不要用 PATH 上可能过期的那个）
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" doctor harmony
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" prepare harmony . --provider "$CANGHUI_PROVIDER"
+
+# 3. consumer build：交叉编译 + 打包（不需要 DevEco 工程）
+"$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony
 ```
 
 预期：
 
 ```text
 Harmony projection ready (canghui.harmony-projection/v1)
-Output: .canghui/generated/harmony
+Output: <绝对路径>/.canghui/generated/harmony
 Receipt: {"protocol":"canghui.harmony-projection/v1", ... ,
           "limitations":["accessibility-actions-field-gated","device-ime-field-gated",
                          "signing-and-product-permissions-owned-by-consumer"]}

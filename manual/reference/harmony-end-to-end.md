@@ -80,6 +80,15 @@ provider revision, not framework HEAD.
 
 ## Clean-Workspace Command Ladder
 
+The project must declare the framework dependency. `CANGHUI_FRAMEWORK_ROOT` selects the
+framework for CLI internals, but it does not resolve `chui` for a project outside the framework
+tree, so a copied sample needs an absolute path:
+
+```toml
+[dependencies]
+chui = { path = "/path/to/CangHui" }
+```
+
 ```bash
 export CANGHUI_FRAMEWORK_ROOT=/path/to/CangHui
 export CANGHUI_PROVIDER=/path/to/CangHUI-provider
@@ -87,13 +96,16 @@ export CANGHUI_PROVIDER=/path/to/CangHUI-provider
 (cd "$CANGHUI_PROVIDER" && ./scripts/prepare-harmony.sh)
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" doctor harmony
 "$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" prepare harmony . --provider "$CANGHUI_PROVIDER"
+
+# 3. consumer build: cross-compile + package (no DevEco project needed)
+"$CANGHUI_FRAMEWORK_ROOT/tools/cuic/bin/cuic" stage harmony . --out dist/harmony
 ```
 
 Expected:
 
 ```text
 Harmony projection ready (canghui.harmony-projection/v1)
-Output: .canghui/generated/harmony
+Output: <absolute>/<project>/.canghui/generated/harmony
 Receipt: {"protocol":"canghui.harmony-projection/v1", ... ,
           "limitations":["accessibility-actions-field-gated","device-ime-field-gated",
                          "signing-and-product-permissions-owned-by-consumer"]}
