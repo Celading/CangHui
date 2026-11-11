@@ -57,16 +57,16 @@ as device-verified.
 
 ## Version, ABI, Digest Manifest
 
-Reconciled `2026-11-09`; every number comes from a file.
+Reconciled `2026-11-12`; every number comes from a file.
 
 | Item | Value | Source |
 |---|---|---|
 | Framework version | `0.18.0` | `CangHui/cjpm.toml:4` |
-| Framework HEAD at reconciliation | `afdd1344b1ae1d35e19f37d0d9c209f753ac2c4a` | `git -C CangHui rev-parse HEAD` |
+| Framework HEAD at reconciliation | `923407b864e8d8a4d2747d824269005a0e5e7a7e` | `git -C CangHui rev-parse HEAD` |
 | Provider version | `20260924.1` | `canghui-harmony-provider.env` |
 | Provider HEAD | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |
 | Framework commit pinned by provider | `cf484a5b6d5d48d4f603c536ba498acd073a9ad2` | same file |
-| Gap | **40 commits behind** (cf484a5 is an ancestor) | `git merge-base --is-ancestor` |
+| Gap | **43 commits behind** (cf484a5 is an ancestor) | `git merge-base --is-ancestor` |
 | Surface ABI | `canghui.harmony-native-surface/v1` | provider env |
 | Input ABI | `canghui.harmony-pointer/v2` | provider env |
 | Projection protocol | `canghui.harmony-projection/v1` | provider env |
@@ -74,7 +74,7 @@ Reconciled `2026-11-09`; every number comes from a file.
 | Provider pack digest | `chui-harmony-v1:653:1670360006` | `cuic prepare harmony` receipt |
 | Sample projection outputDigest | `chui-harmony-v1:1418:1253034869` | measured 2026-11-09 |
 
-The row that matters most is **40 commits behind**: the projection was not
+The row that matters most is **43 commits behind**: the projection was not
 generated from the current framework HEAD. Capability claims must cite the
 provider revision, not framework HEAD.
 

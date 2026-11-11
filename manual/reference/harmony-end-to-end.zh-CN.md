@@ -54,16 +54,16 @@ HarmonyXComponentScene3DHost.refresh()
 
 ## 四、版本、ABI 与摘要清单
 
-对账日期：`2026-11-09`。数字都来自文件，不来自记忆。
+对账日期：`2026-11-12`。数字都来自文件，不来自记忆。
 
 | 项 | 值 | 来源 |
 |---|---|---|
 | 母框架版本 | `0.18.0` | `CangHui/cjpm.toml:4` |
-| 母框架 HEAD（对账时） | `afdd1344b1ae1d35e19f37d0d9c209f753ac2c4a` | `git -C CangHui rev-parse HEAD` |
+| 母框架 HEAD（对账时） | `923407b864e8d8a4d2747d824269005a0e5e7a7e` | `git -C CangHui rev-parse HEAD` |
 | provider 版本 | `20260924.1` | `canghui-harmony-provider.env` |
 | provider HEAD（对账时） | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |
 | provider 钉的母框架 commit | `cf484a5b6d5d48d4f603c536ba498acd073a9ad2` | 同上 |
-| 与母框架 HEAD 的差距 | **落后 40 个提交**（cf484a5 是 afdd1344 的祖先） | `git merge-base --is-ancestor` + `git log cf484a5..HEAD` |
+| 与母框架 HEAD 的差距 | **落后 43 个提交**（cf484a5 是 923407b 的祖先） | `git merge-base --is-ancestor` + `git log cf484a5..HEAD` |
 | surface ABI | `canghui.harmony-native-surface/v1` | provider env |
 | 输入 ABI | `canghui.harmony-pointer/v2` | provider env |
 | 投影协议 | `canghui.harmony-projection/v1` | provider env |
@@ -71,7 +71,7 @@ HarmonyXComponentScene3DHost.refresh()
 | provider pack 摘要 | `chui-harmony-v1:653:1670360006` | `cuic prepare harmony` receipt |
 | 样本投影 outputDigest | `chui-harmony-v1:1418:1253034869` | 同上（2026-11-09 实测） |
 
-**这张表里最该被看见的一行是「落后 40 个提交」。** provider 的投影不是从当前母框架
+**这张表里最该被看见的一行是「落后 43 个提交」。** provider 的投影不是从当前母框架
 HEAD 生成的；任何"当前能力"声明都应以 provider 自己的 revision 为准，而不是把母框架
 HEAD 的新特性默认为已在鸿蒙验证。
 
