@@ -30,6 +30,7 @@
 - [渲染后端一致性与适配器契约](render-backend-conformance.zh-CN.md)
 - [iOS / iPadOS 收口](ios-ipados-completion.zh-CN.md)
 - [消费者绑定检查](consumer-binding.zh-CN.md)
+- [发布与 LTS 政策](release-lts-policy.zh-CN.md)
 - [应用外壳](application-shell.zh-CN.md)
 - [应用打包](application-packaging.zh-CN.md)
 - [Windows 安装包与便携包](windows-installer.zh-CN.md)

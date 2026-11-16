@@ -113,6 +113,9 @@ python3 scripts/test-public-surface-audit.py
 echo "==> consumer binding check"
 python3 scripts/test-consumer-binding.py
 
+echo "==> release gate predicates"
+python3 scripts/test-release-gate.py
+
 echo "==> public surface audit"
 python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
 
