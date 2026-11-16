@@ -197,7 +197,15 @@ printf '%s' "${IOS_SIGNING_PREPARATION_JSON}" | grep -q '"missingCapabilities":\
 printf '%s' "${IOS_SIGNING_PREPARATION_JSON}" | grep -q '"signedPackage":false'
 printf '%s' "${IOS_SIGNING_PREPARATION_JSON}" | grep -q '"installable":false'
 
-IOS_SIGNING_BINDING="input-tree-v0:ios:ios-application-bundle:id-31:4:9:14"
+# The binding encodes the provider's input-file count (`...:<epoch>:<generation>:<files>`),
+# so a hardcoded value goes stale as soon as the example's input set changes. Take it
+# from the preparation receipt instead: the signer must correlate with that exact source.
+IOS_SIGNING_BINDING="$(printf '%s' "${IOS_SIGNING_PREPARATION_JSON}" | python3 -c '
+import json, sys
+lines = [line for line in sys.stdin.read().splitlines() if line.startswith("{")]
+print(json.loads(lines[-1])["sourceBinding"])
+')"
+printf '%s' "${IOS_SIGNING_BINDING}" | grep -q '^input-tree-v0:ios:ios-application-bundle:id-[0-9]*:[0-9]*:[0-9]*:[0-9]*$'
 IOS_SIGNING_RECEIPT_JSON="$(run_debug_cuic kmode call mobile-host-replay \
     mobile.demo.ios.signing.bind "CangHui.app|xcode|identity-ref|profile-ref|sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|${IOS_SIGNING_BINDING}")"
 printf '%s' "${IOS_SIGNING_RECEIPT_JSON}" | grep -q '"protocol":"canghui.mobile-external-signer-receipt.v0"'
