@@ -20,7 +20,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE_ROOTS = ["src", "sdl/src", "sdl/cjpm.toml", "cjpm.toml", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md",
-                "assets/fonts", "packages/kit", "manual", "scripts/audit-macos-release.sh"]
+                "assets/fonts", "packages/kit", "manual", "scripts/audit-macos-release.sh",
+                "scripts/audit-license-safety.py"]
 
 
 def run(*args, cwd=None):

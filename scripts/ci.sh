@@ -87,6 +87,9 @@ python3 scripts/test-linux-desktop-install.py
 echo "==> iOS provisioning profile decoder"
 bash scripts/test-ios-provisioning-profile.sh
 
+echo "==> license safety inventory"
+python3 scripts/audit-license-safety.py
+
 echo "==> source network/control audit"
 bash scripts/audit-network-control-surface.sh
 
