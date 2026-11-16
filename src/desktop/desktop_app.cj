@@ -17,7 +17,7 @@ import sdl.system.SdlHints
 import chui.core.{AnimationSpec, CursorShape, DeviceRotationTransition, RetainedUiDamage,
     RetainedUiDamageKind, SemanticActionHandler, SemanticActionReceipt, SemanticActionRequest,
     SemanticInteractionPolicy, SemanticRuntime, SemanticRuntimeLimits, SemanticTreeDiff,
-    SemanticTreeSnapshot, StateStore, Theme, ThemeTransition, UiContext, Widget, buildRetainedRoot,
+    RetainedBuildReceipt, SemanticTreeSnapshot, StateStore, Theme, ThemeTransition, UiContext, Widget, buildRetainedRoot,
     buildRoot, UiOwnerQueue, UiOwnerTaskHandler, UiOwnerTicket, currentStateGeneration, drawTooltip,
     withActiveSemanticRuntime, UiTaskScope, UiTaskPolicy, rememberUiTaskScope, currentStateStore}
 import chui.graphics.{DamageRegion, FrameDamageRect, FrameExecutionReceipt, FrameExternalMode, FrameGraph,
@@ -178,6 +178,9 @@ public class DesktopApp {
     public func semanticDiff(previous: SemanticTreeSnapshot): SemanticTreeDiff {
         semanticRuntime.diff(previous)
     }
+
+    /** Retained scene build transaction counters: commits, rollbacks and pending frames. */
+    public func sceneBuildReceipt(): RetainedBuildReceipt { stateStore.retainedBuildReceipt() }
 
     /** Dispatches only a typed, revision-bound application action; no coordinates or keys exist. */
     public func dispatchSemanticAction(request: SemanticActionRequest): SemanticActionReceipt {

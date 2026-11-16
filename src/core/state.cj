@@ -216,6 +216,9 @@ public class StateStore {
     private var buildActive = false
     private var retainedBuildPending = false
     private var clearDeferred = false
+    private var committedBuilds: Int64 = 0
+    private var rolledBackBuilds: Int64 = 0
+    private var rolledBackEntries: Int64 = 0
 
     /**
      * Returns the state at the current scope and key, creating it on first use.
@@ -339,9 +342,19 @@ public class StateStore {
         }
     }
 
+    /**
+     * Counters for the retained build transaction, for receipts and diagnostics.
+     * `pending` is true while a declarative build waits for the frame to present.
+     */
+    protected func retainedBuildReceipt(): RetainedBuildReceipt {
+        RetainedBuildReceipt(committedBuilds, rolledBackBuilds, rolledBackEntries, retainedBuildPending)
+    }
+
     /** Rolls back state created by a build that threw partway through. */
     func cancelBuild(): Unit {
         if (!buildActive) { return }
+        rolledBackBuilds += 1
+        rolledBackEntries += addedDuringBuild.size
         rollbackAddedEntries()
         obsoleteDuringBuild.clear()
         buildActive = false
@@ -350,6 +363,7 @@ public class StateStore {
 
     private func commitRetainedBuild(): Unit {
         if (!retainedBuildPending) { return }
+        committedBuilds += 1
         removeObsoleteEntries()
         retainedBuildPending = false
         clearCompletedBuildTracking()
@@ -359,6 +373,8 @@ public class StateStore {
         if (!retainedBuildPending) { return }
         // Omitted entries were only staged, so restoring the previous committed tree means removing
         // just the states that were first created by the frame that never reached present.
+        rolledBackBuilds += 1
+        rolledBackEntries += addedDuringBuild.size
         rollbackAddedEntries()
         obsoleteDuringBuild.clear()
         retainedBuildPending = false

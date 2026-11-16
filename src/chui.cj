@@ -212,6 +212,7 @@ public import chui.core.SemanticNativeSnapshot
 public import chui.core.SemanticRuntime
 public import chui.core.SemanticRuntimeLimits
 public import chui.core.SemanticTreeDiff
+public import chui.core.{RetainedBuildReceipt, SceneDiffReceipt, sceneContentHash, sceneDiffReceipt}
 public import chui.core.SemanticTreeSnapshot
 public import chui.core.semanticActionName
 public import chui.core.semanticActionSourceName
