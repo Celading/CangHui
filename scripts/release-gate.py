@@ -62,7 +62,8 @@ def fast_checks() -> list[dict]:
     ]
 
 
-def evaluate(command_checks: list[dict], with_build_gates: bool) -> list[dict]:
+def evaluate(command_checks: list[dict], with_build_gates: bool,
+             guardkit_work_root: Path | None = None) -> list[dict]:
     checks: list[dict] = []
     for check in command_checks:
         try:
@@ -72,8 +73,11 @@ def evaluate(command_checks: list[dict], with_build_gates: bool) -> list[dict]:
         except (OSError, subprocess.SubprocessError) as error:
             checks.append({"name": check["name"], "state": "fail", "detail": str(error)})
     if with_build_gates:
+        command = ["bash", "scripts/verify-privileged-release-exclusion.sh"]
+        if guardkit_work_root is not None:
+            command.append(str(guardkit_work_root))
         try:
-            ok, detail = run(["bash", "scripts/verify-privileged-release-exclusion.sh"], timeout=1800)
+            ok, detail = run(command, timeout=3600)
             checks.append({"name": "guardkit-exclusion", "state": "pass" if ok else "fail",
                            "detail": detail})
         except (OSError, subprocess.SubprocessError) as error:
@@ -194,9 +198,11 @@ def main(argv: list[str]) -> int:
                         help="directory with one <platform>.txt evidence file per platform")
     parser.add_argument("--owner-signoff", type=Path,
                         help="receipt recording 'owner-approval: granted' and a revision")
+    parser.add_argument("--guardkit-work-root", type=Path,
+                        help="reuse a previous exclusion-gate build root so a re-run is incremental")
     args = parser.parse_args(argv)
 
-    checks = evaluate(fast_checks(), args.with_build_gates)
+    checks = evaluate(fast_checks(), args.with_build_gates, args.guardkit_work_root)
     platform = platform_check(args.platform_evidence)
     checks.append(platform)
     checks.append(policy_check(platform.get("excluded", [])))
