@@ -110,6 +110,9 @@ python3 scripts/test-version-mirrors.py
 echo "==> public-surface leak patterns"
 python3 scripts/test-public-surface-audit.py
 
+echo "==> consumer binding check"
+python3 scripts/test-consumer-binding.py
+
 echo "==> public surface audit"
 python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
 

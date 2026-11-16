@@ -29,6 +29,7 @@
 - [Host 契约一致性](host-conformance.zh-CN.md)
 - [渲染后端一致性与适配器契约](render-backend-conformance.zh-CN.md)
 - [iOS / iPadOS 收口](ios-ipados-completion.zh-CN.md)
+- [消费者绑定检查](consumer-binding.zh-CN.md)
 - [应用外壳](application-shell.zh-CN.md)
 - [应用打包](application-packaging.zh-CN.md)
 - [Windows 安装包与便携包](windows-installer.zh-CN.md)
