@@ -27,6 +27,9 @@ class ApplicationManifest {
     let harmonyOutput: String
     let harmonyTransforms: Array<String>
     let harmonyEntryFunction: String
+    // Optional `[harmony].expected-frame-rate`: "N" (expected fps) or "min,max,expected".
+    // Empty keeps the platform default, so an unconfigured app behaves exactly as before.
+    let harmonyExpectedFrameRate: String
 
     init(name: String, identifier: String, version: String, publisher: String,
         applicationIcon: String, statusItemIcon: String, notificationIcon: String,
@@ -34,7 +37,8 @@ class ApplicationManifest {
         singleInstance: Bool, statusItem: Bool, notifications: Bool, settings: Bool,
         harmonySourceRoots!: Array<String> = [], harmonyExclude!: Array<String> = [],
         harmonyTargetPackage!: String = "", harmonyOutput!: String = "",
-        harmonyTransforms!: Array<String> = [], harmonyEntryFunction!: String = "") {
+        harmonyTransforms!: Array<String> = [], harmonyEntryFunction!: String = "",
+        harmonyExpectedFrameRate!: String = "") {
         this.name = name
         this.identifier = identifier
         this.version = version
@@ -55,6 +59,7 @@ class ApplicationManifest {
         this.harmonyOutput = harmonyOutput
         this.harmonyTransforms = harmonyTransforms
         this.harmonyEntryFunction = harmonyEntryFunction
+        this.harmonyExpectedFrameRate = harmonyExpectedFrameRate
     }
 }
 
@@ -242,6 +247,7 @@ func parseApplicationManifest(text: String): ApplicationManifest {
     var harmonyOutput = ""
     var harmonyTransforms = ArrayList<String>()
     var harmonyEntryFunction = ""
+    var harmonyExpectedFrameRate = ""
     let seen = ArrayList<String>()
     var lineNumber: Int64 = 0
     for (rawLine in text.split("\n")) {
@@ -304,6 +310,7 @@ func parseApplicationManifest(text: String): ApplicationManifest {
                 if (key == "target-package") { harmonyTargetPackage = parsed }
                 else if (key == "output") { harmonyOutput = parsed }
                 else if (key == "entry-function") { harmonyEntryFunction = parsed }
+                else if (key == "expected-frame-rate") { harmonyExpectedFrameRate = parsed }
                 else { throw CuicError("unsupported harmony key '${key}' at line ${lineNumber}") }
             }
         }
@@ -313,7 +320,8 @@ func parseApplicationManifest(text: String): ApplicationManifest {
         resources.toArray(), singleInstance, statusItem, notifications, settings,
         harmonySourceRoots: harmonySourceRoots.toArray(), harmonyExclude: harmonyExclude.toArray(),
         harmonyTargetPackage: harmonyTargetPackage, harmonyOutput: harmonyOutput,
-        harmonyTransforms: harmonyTransforms.toArray(), harmonyEntryFunction: harmonyEntryFunction)
+        harmonyTransforms: harmonyTransforms.toArray(), harmonyEntryFunction: harmonyEntryFunction,
+        harmonyExpectedFrameRate: harmonyExpectedFrameRate)
 }
 
 func validateApplicationManifest(manifest: ApplicationManifest, project: String): Unit {

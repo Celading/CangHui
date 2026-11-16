@@ -94,7 +94,7 @@ func harmonyStagePageImportsGeneratedLibrary(): Unit {
 
 @Test
 func harmonyStageBridgeUsesProviderExportedSurfaceAbi(): Unit {
-    let source = harmonyStageBridgeSource()
+    let source = harmonyStageBridgeSource(HarmonyFrameRate(0, 0, 0))
     // Only these four entry points exist in the provider pack.
     @Expect(source.contains("CangHUI_OHOS_SurfacePublish("), true)
     @Expect(source.contains("CangHUI_OHOS_SurfaceClear("), true)
@@ -217,4 +217,61 @@ func harmonyStageProviderDigestSkipsSourceDigests(): Unit {
 @Test
 func harmonyStageToolVersionDegradesInsteadOfFailing(): Unit {
     @Expect(harmonyStageToolVersion("/nonexistent/bin/tool", ["--version"]), "unavailable")
+}
+
+@Test
+func harmonyStageFrameRateAcceptsSingleValueWithSixtyFloor(): Unit {
+    let high = parseHarmonyFrameRate("120")
+    @Expect(high.min, 60)
+    @Expect(high.max, 120)
+    @Expect(high.expected, 120)
+    let low = parseHarmonyFrameRate("30")
+    @Expect(low.min, 30)
+    @Expect(low.max, 30)
+    @Expect(low.expected, 30)
+    let unset = parseHarmonyFrameRate("   ")
+    @Expect(unset.expected, 0)
+}
+
+@Test
+func harmonyStageFrameRateAcceptsExplicitBand(): Unit {
+    let band = parseHarmonyFrameRate("60,120,120")
+    @Expect(band.min, 60)
+    @Expect(band.max, 120)
+    @Expect(band.expected, 120)
+}
+
+@Test
+func harmonyStageFrameRateRejectsOutOfBandValues(): Unit {
+    for (raw in ["0", "abc", "2000", "120,60,120", "60,120", "1,2,3,4"]) {
+        var failed = false
+        try {
+            let _ = parseHarmonyFrameRate(raw)
+        } catch (_: CuicError) {
+            failed = true
+        }
+        @Expect(failed, true)
+    }
+}
+
+@Test
+func harmonyStageBridgeBakesOnlyConfiguredFrameRate(): Unit {
+    let unset = harmonyStageBridgeSource(HarmonyFrameRate(0, 0, 0))
+    @Expect(unset.contains("int32_t gRateExpected = 0;"), true)
+    @Expect(unset.contains("void ApplyExpectedFrameRate()"), true)
+    let configured = harmonyStageBridgeSource(HarmonyFrameRate(60, 120, 120))
+    @Expect(configured.contains("int32_t gRateExpected = 120;"), true)
+    @Expect(configured.contains("OH_NativeXComponent_SetExpectedFrameRateRange"), true)
+    @Expect(configured.contains("CangHUI_OHOS_SetExpectedFrameRateRange"), true)
+}
+
+@Test
+func harmonyStageManifestParsesExpectedFrameRate(): Unit {
+    let manifest = parseApplicationManifest(
+        "[application]\nname = \"Demo\"\nidentifier = \"dev.example.demo\"\n" +
+        "version = \"1.0.0\"\npublisher = \"Example\"\n\n" +
+        "[harmony]\nsource-roots = [\"src\"]\ntarget-package = \"demo_harmony\"\n" +
+        "expected-frame-rate = \"60,120,120\"\n"
+    )
+    @Expect(manifest.harmonyExpectedFrameRate, "60,120,120")
 }

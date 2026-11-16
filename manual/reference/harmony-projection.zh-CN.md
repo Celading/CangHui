@@ -11,7 +11,25 @@ exclude = ["src/desktop"]
 target-package = "dev.example.app"
 output = ".canghui/generated/harmony"
 transforms = ["replace:package app.desktop=>package app.harmony"]
+expected-frame-rate = "60,120,120"   # 可选，见下
 ```
+
+### 期望帧率区间（expected-frame-rate）
+
+默认不写，平台按系统策略决定刷新率。写了之后，生成的 XComponent 原生桥会在
+surface 创建和每次变更时调用 `OH_NativeXComponent_SetExpectedFrameRateRange`
+（API 11），向 RenderService 申请面板刷新区间。
+
+- `"120"`：期望 120，允许系统空闲时回落到 60（区间等价 `60,120,120`）。
+- `"120,120,120"`：显式 `min,max,expected`，锁死在 120。
+- 三个数都必须是 1–1000 的整数，且满足 `min ≤ expected ≤ max`，否则 staging 直接失败。
+
+前提与代价：
+
+- 面板必须支持目标刷新率，可用 `hidumper -s RenderService -a screen` 的 `supportedMode` 核对；
+- 120Hz 的每帧预算只有 8.33ms。**超采样应设为 1**（`WindowSpec(..., supersample: 1)`），
+  默认的 2x 会把降采样解析成本抬到毫秒级，直接吃掉预算；
+- 画面无变化时框架会跳过渲染，此时 RS 可能按区间下限走，这是电源策略，不是掉帧。
 
 然后运行：
 
