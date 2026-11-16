@@ -85,11 +85,20 @@ def evaluate(command_checks: list[dict], with_build_gates: bool) -> list[dict]:
 
 
 def platform_check(evidence: Path | None) -> dict:
+    """Every platform must be either proven or explicitly out of this release.
+
+    A release does not have to support every platform, but it may not leave one
+    unmentioned: silence is exactly how an untested platform turns into an implied
+    support claim. `unsupported.txt` carries one `platform: reason` line per
+    excluded platform, and the policy document must name it.
+    """
     if evidence is None or not evidence.is_dir():
         return {"name": "platform-matrix", "state": "missing",
                 "detail": "no --platform-evidence directory; platform support stays unclaimed"}
     covered: dict[str, str] = {}
     for path in sorted(evidence.glob("*.txt")):
+        if path.name == "unsupported.txt":
+            continue
         text = path.read_text(encoding="utf-8", errors="replace")
         platform = ""
         revision = ""
@@ -100,16 +109,35 @@ def platform_check(evidence: Path | None) -> dict:
                 revision = line.split(":", 1)[1].strip()
         if platform in PLATFORMS and revision:
             covered[platform] = revision
-    missing = [platform for platform in PLATFORMS if platform not in covered]
-    if missing:
+
+    excluded: dict[str, str] = {}
+    declaration = evidence / "unsupported.txt"
+    if declaration.is_file():
+        for line in declaration.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or ":" not in stripped:
+                continue
+            platform, reason = stripped.split(":", 1)
+            platform = platform.strip()
+            reason = reason.strip()
+            if platform in PLATFORMS and reason and platform not in covered:
+                excluded[platform] = reason
+
+    unaccounted = [
+        platform for platform in PLATFORMS
+        if platform not in covered and platform not in excluded
+    ]
+    detail = "proven " + (",".join(sorted(covered)) or "-") + \
+             "; excluded " + (",".join(sorted(excluded)) or "-")
+    if unaccounted:
         return {"name": "platform-matrix", "state": "missing",
-                "detail": "covered " + ",".join(sorted(covered)) +
-                          "; missing " + ",".join(missing)}
-    return {"name": "platform-matrix", "state": "pass",
-            "detail": "covered " + ",".join(sorted(covered))}
+                "detail": detail + "; unaccounted " + ",".join(unaccounted),
+                "proven": sorted(covered), "excluded": sorted(excluded)}
+    return {"name": "platform-matrix", "state": "pass", "detail": detail,
+            "proven": sorted(covered), "excluded": sorted(excluded)}
 
 
-def policy_check() -> dict:
+def policy_check(excluded: list[str] | None = None) -> dict:
     if not POLICY_DOC.is_file():
         return {"name": "support-policy", "state": "missing",
                 "detail": str(POLICY_DOC.relative_to(ROOT)) + " does not exist"}
@@ -118,6 +146,10 @@ def policy_check() -> dict:
     if absent:
         return {"name": "support-policy", "state": "fail",
                 "detail": "policy is missing sections: " + ", ".join(absent)}
+    unnamed = [platform for platform in (excluded or []) if platform.lower() not in text.lower()]
+    if unnamed:
+        return {"name": "support-policy", "state": "fail",
+                "detail": "policy does not name excluded platforms: " + ", ".join(unnamed)}
     return {"name": "support-policy", "state": "pass", "detail": "all required sections present"}
 
 
@@ -165,8 +197,9 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     checks = evaluate(fast_checks(), args.with_build_gates)
-    checks.append(platform_check(args.platform_evidence))
-    checks.append(policy_check())
+    platform = platform_check(args.platform_evidence)
+    checks.append(platform)
+    checks.append(policy_check(platform.get("excluded", [])))
     checks.append(signoff_check(args.owner_signoff))
     states = {check["state"] for check in checks}
 

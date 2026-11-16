@@ -43,9 +43,58 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertEqual(result["state"], "missing")
         self.assertIn("linux", result["detail"])
 
+    def test_explicit_exclusion_accounts_for_a_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "macos.txt").write_text("platform: macos\nrevision: abc123\n", encoding="utf-8")
+            exclusions = [
+                f"{platform}: no runner or device evidence this cycle"
+                for platform in release_gate.PLATFORMS if platform != "macos"
+            ]
+            (root / "unsupported.txt").write_text("\n".join(exclusions) + "\n", encoding="utf-8")
+            result = release_gate.platform_check(root)
+        self.assertEqual(result["state"], "pass")
+        self.assertEqual(result["proven"], ["macos"])
+        self.assertIn("windows", result["excluded"])
+
+    def test_exclusion_without_a_reason_stays_unaccounted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "macos.txt").write_text("platform: macos\nrevision: abc123\n", encoding="utf-8")
+            (root / "unsupported.txt").write_text("linux:\nwindows:\n", encoding="utf-8")
+            result = release_gate.platform_check(root)
+        self.assertEqual(result["state"], "missing")
+        self.assertIn("linux", result["detail"])
+
+    def test_proven_platform_cannot_also_be_excluded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "macos.txt").write_text("platform: macos\nrevision: abc123\n", encoding="utf-8")
+            (root / "unsupported.txt").write_text(
+                "macos: contradicted by evidence\n" +
+                "\n".join(f"{p}: pending" for p in release_gate.PLATFORMS if p != "macos") + "\n",
+                encoding="utf-8")
+            result = release_gate.platform_check(root)
+        self.assertEqual(result["proven"], ["macos"])
+        self.assertNotIn("macos", result["excluded"])
+
     def test_policy_document_has_required_sections(self) -> None:
         result = release_gate.policy_check()
         self.assertEqual(result["state"], "pass")
+
+    def test_policy_must_name_excluded_platforms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "policy.md"
+            fake.write_text(
+                "\n".join(release_gate.POLICY_SECTIONS) + "\n", encoding="utf-8")
+            original = release_gate.POLICY_DOC
+            release_gate.POLICY_DOC = fake
+            try:
+                result = release_gate.policy_check(["macos", "plan9"])
+            finally:
+                release_gate.POLICY_DOC = original
+        self.assertEqual(result["state"], "fail")
+        self.assertIn("plan9", result["detail"])
 
     def test_signoff_without_receipt_is_owner_required(self) -> None:
         result = release_gate.signoff_check(None)
