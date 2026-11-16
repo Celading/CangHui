@@ -78,6 +78,14 @@ internal func imageHeaderTextureBytes(header: Array<UInt8>, format: ImageFileFor
                 // Top-down DIB uses a signed negative height; width remains positive.
                 if (height > 2147483647) { height = 4294967296 - height }
             } else { throw CuiException("image-header: unsupported BMP DIB") }
+        case ImageFileFormat.Jpeg =>
+            let dimensions = jpegHeaderDimensions(header)
+            width = dimensions.width
+            height = dimensions.height
+        case ImageFileFormat.WebP =>
+            let dimensions = webpHeaderDimensions(header)
+            width = dimensions.width
+            height = dimensions.height
     }
     imageTextureBytes(width, height, encodedBytes, options: options)
 }
@@ -94,6 +102,17 @@ private func imageU32(bytes: Array<UInt8>, offset: Int64, little: Bool): Int64 {
 /** Uses one open stream for header inspection and native decode, never a whole-file Array. */
 internal func loadBudgetedImage(path: String, format: ImageFileFormat, options: ImageMemoryOptions,
     beforeDecode: (Int64) -> Unit): Surface {
+    loadSpecImage(path, format, ImageLoadSpec.fullSize(), options, beforeDecode)
+}
+
+/**
+ * Decodes `path` under [spec]: the header is read first so an oversized input is
+ * rejected and a display-sized request is planned before any pixel allocation.
+ * PNG/BMP keep the in-tree loaders; JPEG/WebP go through the optional SDL_image
+ * provider and report `image-decoder-unavailable` when the host lacks it.
+ */
+internal func loadSpecImage(path: String, format: ImageFileFormat, spec: ImageLoadSpec,
+    options: ImageMemoryOptions, beforeDecode: (Int64) -> Unit): Surface {
     let cPath = unsafe { LibC.mallocCString(path) }
     var stream = CPointer<Unit>()
     try (pathResource = cPath.asResource()) {
@@ -108,21 +127,46 @@ internal func loadBudgetedImage(path: String, format: ImageFileFormat, options: 
         if (size <= 0 || size > options.maxEncodedBytes) {
             throw CuiException("image-budget: encoded byte limit exceeded or size unknown")
         }
-        let buffer = unsafe { LibC.malloc<UInt8>(count: 54) }
+        // JPEG frame headers and WebP chunks can sit behind metadata; 256 KiB
+        // covers realistic EXIF blocks without reading the whole file.
+        let headerLimit = if (size < 262144) { size } else { 262144 }
+        let buffer = unsafe { LibC.malloc<UInt8>(count: headerLimit) }
         if (buffer.isNull()) { throw CuiException("Image header allocation failed") }
-        var bytes: Int64 = 0
+        var dimensions = ImageDimensions(1, 1)
         try (resource = buffer.asResource()) {
-            let count = unsafe { SDL_ReadIO(stream, resource.value, UIntNative(54)) }
+            let count = unsafe { SDL_ReadIO(stream, resource.value, UIntNative(headerLimit)) }
             let header = Array<UInt8>(Int64(count), {i => unsafe { resource.value.read(i) }})
-            bytes = imageHeaderTextureBytes(header, format, size, options)
+            dimensions = imageHeaderDimensions(header, format)
         }
-        beforeDecode(bytes)
-        if (unsafe { SDL_SeekIO(stream, 0, 0) } != 0) { throw CuiException("Image stream rewind failed") }
+        // The transient decode still allocates source pixels, so the source
+        // dimensions are budgeted even when the cached surface is a thumbnail.
+        let _ = imageTextureBytes(dimensions.width, dimensions.height, size, options: options)
+        let target = imageTargetSize(dimensions, spec)
+        beforeDecode(imageTextureBytes(target.width, target.height, size, options: options))
+        let streamDecoded = match (format) {
+            case ImageFileFormat.Png => true
+            case ImageFileFormat.Bmp => true
+            case ImageFileFormat.Jpeg => false
+            case ImageFileFormat.WebP => false
+        }
+        if (streamDecoded) {
+            if (unsafe { SDL_SeekIO(stream, 0, 0) } != 0) { throw CuiException("Image stream rewind failed") }
+        }
         let raw = match (format) {
             case ImageFileFormat.Png => unsafe { SDL_LoadPNG_IO(stream, false) }
             case ImageFileFormat.Bmp => unsafe { SDL_LoadBMP_IO(stream, false) }
+            case ImageFileFormat.Jpeg => decodeSdlImageSurface(path)
+            case ImageFileFormat.WebP => decodeSdlImageSurface(path)
         }
         if (raw.isNull()) { throw CuiException("Image decode failed: ${lastSdlError()}") }
-        Surface(raw)
+        if (target.width == dimensions.width && target.height == dimensions.height) {
+            return Surface(raw, width: Int32(target.width), height: Int32(target.height))
+        }
+        let scaled = unsafe {
+            SDL_ScaleSurface(raw, Int32(target.width), Int32(target.height), SDL_SCALEMODE_LINEAR)
+        }
+        unsafe { SDL_DestroySurface(raw) }
+        if (scaled.isNull()) { throw CuiException("Image scale failed: ${lastSdlError()}") }
+        Surface(scaled, width: Int32(target.width), height: Int32(target.height))
     } finally { let _ = unsafe { SDL_CloseIO(stream) } }
 }

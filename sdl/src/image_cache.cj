@@ -22,11 +22,12 @@ public struct ImageMemoryStats {
 }
 
 private class ImageCacheEntry {
+    let key: String
     let path: String
     let texture: ?Texture
     let bytes: Int64
-    init(path: String, texture: ?Texture, bytes: Int64) {
-        this.path = path; this.texture = texture; this.bytes = bytes
+    init(key: String, path: String, texture: ?Texture, bytes: Int64) {
+        this.key = key; this.path = path; this.texture = texture; this.bytes = bytes
     }
     func close(): Unit {
         match (texture) { case Some(value) => value.close(); case None => () }
@@ -50,12 +51,13 @@ internal class RendererImageCache {
     var rejected: Int64 = 0
     func size(): Int64 { entries.size }
 
-    func load(renderer: Renderer, path: String): ?Texture {
+    func load(renderer: Renderer, path: String, spec: ImageLoadSpec): ?Texture {
         if (closed || renderer.ptr.isNull()) { return None }
+        let key = imageLoadCacheKey(path, spec)
         if (!registered) { activeImageCaches.add(this); registered = true }
         for (i in 0..entries.size) {
             let entry = entries[i]
-            if (entry.path == path) {
+            if (entry.key == key) {
                 let stale = match (entry.texture) { case Some(t) => t.isClosed(); case None => false }
                 if (stale) { remove(i); break }
                 let _ = entries.remove(at: i)
@@ -69,7 +71,7 @@ internal class RendererImageCache {
         let reservation = ImageAdmission()
         var texture: ?Texture = None
         try {
-            try (surface = loadBudgetedImage(path, imageFormatForLoad(path), options, {estimate =>
+            try (surface = loadSpecImage(path, imageFormatForLoad(path), spec, options, {estimate =>
                 if (estimate > options.cacheBytes) {
                     throw CuiException("image-budget: single image exceeds renderer cache")
                 }
@@ -94,14 +96,20 @@ internal class RendererImageCache {
         }
         // Failed files also occupy a bounded slot. Explicit invalidation retries them.
         trim(options.cacheBytes - reservation.bytes, options.cacheEntries - 1)
-        entries.add(ImageCacheEntry(path, texture, reservation.bytes))
+        entries.add(ImageCacheEntry(key, path, texture, reservation.bytes))
         bytes += reservation.bytes
         texture
     }
 
+    /** Drops every decode spec of one path; a thumbnail must not keep a full-size entry alive. */
     func invalidate(path: String): Unit {
-        for (i in 0..entries.size) {
-            if (entries[i].path == path) { remove(i); return }
+        var i: Int64 = 0
+        while (i < entries.size) {
+            if (entries[i].path == path) {
+                remove(i)
+            } else {
+                i += 1
+            }
         }
     }
     func trim(targetBytes: Int64, targetEntries: Int64): Unit {
@@ -134,7 +142,17 @@ internal class RendererImageCache {
 
 extend Renderer {
     /** Borrowed texture valid until cache mutation/eviction or renderer close. UI thread only. */
-    public func cachedImage(path: String): ?Texture { rendererImageCache.load(this, path) }
+    public func cachedImage(path: String): ?Texture {
+        rendererImageCache.load(this, path, ImageLoadSpec.fullSize())
+    }
+
+    /**
+     * Display-sized variant: the decode spec is part of the cache key, so a
+     * thumbnail and a full-size load of the same file never share an entry.
+     */
+    public func cachedImage(path: String, spec: ImageLoadSpec): ?Texture {
+        rendererImageCache.load(this, path, spec)
+    }
 }
 
 /** Set on the UI owner thread between frames. Clears existing entries, including failures. */

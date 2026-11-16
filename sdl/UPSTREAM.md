@@ -27,6 +27,26 @@
   **参考发布线**，状态记为 `version: 3.2.2 (reference line, not binary-verified)`；
   二进制身份以 SHA-256 表为准。
 
+## SDL3_image（可选解码 provider）
+
+- 上游仓库: <https://github.com/libsdl-org/SDL_image.git>
+- 参考发布线: `3.4.6`（tag `release-3.4.6`）
+- License: Zlib
+- 状态: **非链接期依赖**。`Surface.load` 在运行时按 `CANGHUI_SDL3_IMAGE`、
+  `libSDL3_image.dylib`、Homebrew 前缀顺序查找；找不到就报
+  `image-decoder-unavailable`，其余格式不受影响。
+- 本机取证（2026-11-17）：Homebrew `sdl3_image 3.4.6` 的二进制**当前不可用**——
+  它依赖 `/opt/homebrew/opt/jpeg-xl/lib/libjxl.0.12.dylib`，而本机 jpeg-xl 已升到
+  0.13，`dlopen` 直接失败。为验证解码路径，另在 `/tmp` 用 tag `release-3.4.6`
+  源码构建了一份（仅 JPEG/PNG 后端），SHA-256
+  `881f4dac169979652ac8c0278acea235a2d8ed4cc5020c2a29324cfceec738f9`，
+  仅作验证夹具，**不是**发布供给。
+- 该验证同时暴露一个 SDL3 供给问题：仓库里的 `libSDL3.dylib` 副本保留了上游
+  install name（`/opt/homebrew/opt/sdl3/lib/libSDL3.0.dylib`），所以可执行文件运行时
+  解析到的是宿主当前的 Homebrew SDL3（3.4.16），**不是**仓库里那份 3.4.12。
+  provider 若要跟固定副本走，必须先把副本的 id 改成仓库内路径并配 rpath，否则会出现
+  两个 SDL 实例（`SDL_ScaleSurface` 报 `Parameter 'surface' is invalid` 即此故）。
+
 ## `.sdl3/` Windows DLL（git 跟踪）
 
 用途：Windows 构建与运行时链接库。`sdl/cjpm.toml` 以 path 依赖引用

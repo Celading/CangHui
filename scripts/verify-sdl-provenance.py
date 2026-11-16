@@ -60,6 +60,12 @@ def brew_version(formula: str) -> str | None:
     return parts[1] if len(parts) > 1 else None
 
 
+def dylib_install_name(path: pathlib.Path) -> str | None:
+    result = subprocess.run(["otool", "-D", str(path)], capture_output=True, text=True, check=False)
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return lines[1] if len(lines) > 1 else None
+
+
 def release_marker(path: pathlib.Path) -> str | None:
     match = RELEASE_MARKER.search(path.read_bytes())
     if not match:
@@ -118,6 +124,22 @@ def main() -> int:
         if host_version and host_version != SDL3_VERSION:
             warnings.append(f"Homebrew sdl3 is {host_version}, pinned supply is {SDL3_VERSION}; "
                             "re-running bootstrap-macos.sh would swap the macOS runtime")
+        local_dylib = SUPPLY_DIR / "libSDL3.dylib"
+        if local_dylib.exists():
+            install_name = dylib_install_name(local_dylib)
+            if install_name and not install_name.startswith("@rpath"):
+                warnings.append(f"libSDL3.dylib: install name '{install_name}' points outside the "
+                                "repository, so binaries resolve the host copy at runtime instead of "
+                                "the pinned one")
+        image_dylib = next((SUPPLY_DIR / name for name in
+                            ("libSDL3_image.dylib", "libSDL3_image.0.dylib")
+                            if (SUPPLY_DIR / name).exists()), None)
+        if image_dylib is None:
+            warnings.append("libSDL3_image not supplied in sdl/.sdl3; JPEG/WebP decode reports "
+                            "image-decoder-unavailable unless CANGHUI_SDL3_IMAGE is set")
+        else:
+            warnings.append(f"{image_dylib.name}: optional decoder supplied (untracked); "
+                            "verify it links the same SDL3 instance before claiming decode support")
         for name in LOCAL_LIBRARIES:
             path = SUPPLY_DIR / name
             if not path.exists():

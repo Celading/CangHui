@@ -13,10 +13,28 @@
 | 纹理缓存 | 128 MiB / renderer | RGBA8 `宽 × 高 × 4` 逻辑估算 |
 | 缓存条目 | 256 / renderer | 包含失败记录；可设 1–4096 |
 
-当前路径是同步 PNG/BMP 解码。先从同一文件流读取有限的头部，检查尺寸、乘法、
-文件长度及工作量，再交给 SDL 解码；不先读完整文件到托管数组。未知长度、不支持的
+当前路径是同步解码。先从同一文件流读取有限的头部，检查尺寸、乘法、
+文件长度及工作量，再交给解码器；不先读完整文件到托管数组。未知长度、不支持的
 BMP DIB 和超预算文件会被拒绝。支持 BMP CORE、40/52/56/108/124 字节 DIB，
 包含合法的负高度（top-down）；其他变体不自动绕过预算。
+
+## 格式与显示尺寸解码
+
+| 扩展名 | 解码器 | 状态 |
+| --- | --- | --- |
+| `.png` / `.bmp` | SDL3 内置 | 与既有行为一致 |
+| `.jpg` / `.jpeg` | 可选 SDL_image | macOS 已实测 |
+| `.webp` | 可选 SDL_image | 代码路径已接入，二进制未验证 |
+
+SDL_image 不是链接期依赖：运行时按 `CANGHUI_SDL3_IMAGE`、`libSDL3_image.dylib`、
+Homebrew 前缀的顺序查找，找不到时抛 `image-decoder-unavailable:`，不会把 JPEG
+当成 BMP 硬解。Windows/HarmonyOS 目前固定报该错误——是未接入，不是格式不支持。
+
+`Surface.load(path, ImageLoadSpec.display(maxWidth:, maxHeight:))` 先读文件头得到源尺寸，
+按比例缩进目标框、从不放大，解码后立刻缩放到目标尺寸再返回。缓存键包含
+`d<宽>x<高>`，缩略图与原图互不覆盖；源尺寸仍按 `maxPixels` 校验，因为解码瞬间
+仍需要源像素。头部解析覆盖 PNG IHDR、BMP DIB、JPEG SOFn 与 WebP VP8/VP8L/VP8X；
+`images/gallery.jpg`（3770×5570）就是默认预算下会被拒绝的例子。
 
 缓存装入前按最近使用顺序淘汰。单张图片超过缓存预算时不解码、不缓存纹理。
 `ImageView` 失败时保持不绘图，并记入失败计数；`Surface.load` / `Renderer.loadTexture`

@@ -33,4 +33,7 @@ foreign {
     ): Bool
 
     func SDL_ClearSurface(surface: CPointer<Unit>, r: Float32, g: Float32, b: Float32, a: Float32): Bool
+
+    func SDL_ScaleSurface(surface: CPointer<Unit>, width: Int32, height: Int32,
+        scaleMode: Int32): CPointer<Unit>
 }

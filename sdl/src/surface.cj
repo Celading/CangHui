@@ -2,11 +2,24 @@ package sdl
 
 public class Surface <: Resource {
     internal let ptr: CPointer<Unit>
+    private let surfaceWidth: Int32
+    private let surfaceHeight: Int32
     private var closed = false
 
-    internal init(ptr: CPointer<Unit>) {
+    internal init(ptr: CPointer<Unit>, width!: Int32 = 0, height!: Int32 = 0) {
         this.ptr = ptr
+        this.surfaceWidth = width
+        this.surfaceHeight = height
     }
+
+    /**
+     * Decoded pixel width. `0` means the size was not recorded at construction,
+     * which currently only happens for renderer-captured surfaces.
+     */
+    public func width(): Int32 { surfaceWidth }
+
+    /** Decoded pixel height; see [width]. */
+    public func height(): Int32 { surfaceHeight }
 
     /**
      * Throws `CuiException` when SDL cannot allocate an RGBA surface.
@@ -16,14 +29,24 @@ public class Surface <: Resource {
         if (surface.isNull()) {
             throw CuiException("SDL_CreateSurface failed: ${lastSdlError()}")
         }
-        Surface(surface)
+        Surface(surface, width: width, height: height)
     }
 
     public static func load(path: String): Surface {
-        match (imageFormatForLoad(path)) {
-            case ImageFileFormat.Png => return loadPng(path)
-            case ImageFileFormat.Bmp => return loadBmp(path)
-        }
+        load(path, ImageLoadSpec.fullSize())
+    }
+
+    /**
+     * Loads `path`, optionally downscaled into the spec's box.
+     *
+     * The header decides the source size before decoding, so an oversized image
+     * is rejected instead of decoded, and a display-sized request never caches a
+     * full-resolution surface. PNG/BMP use the in-tree loaders; JPEG/WebP need
+     * the optional SDL_image provider and fail with `image-decoder-unavailable`
+     * where it is absent.
+     */
+    public static func load(path: String, spec: ImageLoadSpec): Surface {
+        loadSpecImage(path, imageFormatForLoad(path), spec, imageMemoryOptions, {_ => ()})
     }
 
     public static func loadBmp(path: String): Surface {
@@ -99,6 +122,8 @@ public class Surface <: Resource {
 public enum ImageFileFormat {
     | Bmp
     | Png
+    | Jpeg
+    | WebP
 }
 
 public func imageFormatFromPath(path: String): ImageFileFormat {
@@ -119,11 +144,13 @@ internal func imageFormatForLoad(path: String): ImageFileFormat {
     let lower = path.toAsciiLower()
     if (lower.endsWith(".png")) { return ImageFileFormat.Png }
     if (lower.endsWith(".bmp")) { return ImageFileFormat.Bmp }
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { return ImageFileFormat.Jpeg }
+    if (lower.endsWith(".webp")) { return ImageFileFormat.WebP }
     let normalized = path.replace("\\", "/")
     let parts = normalized.split("/")
     let leaf = parts[parts.size - 1]
     if (leaf.contains(".")) {
-        throw CuiException("unsupported image format; supported formats: .png, .bmp")
+        throw CuiException("unsupported image format; supported formats: .png, .bmp, .jpg, .jpeg, .webp")
     }
     imageFormatFromPath(path)
 }
