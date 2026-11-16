@@ -93,6 +93,11 @@ public class IOSMobileApplicationHostProvider <: MobileApplicationHostProvider {
                 return state == currentState
             }
             if (iosMobileLifecycleStateValue(state) < 0) { return false }
+            // A newer epoch is not permission to report an edge the platforms never
+            // produce: iOS goes Inactive -> Background -> Active, never back from
+            // Suspended or out of Terminating. Rejecting here keeps a stale native
+            // notification from rewinding the consumer.
+            if (!appLifecycleTransitionAllowed(currentState, state)) { return false }
             if (bridge.updateLifecycle(iosMobileLifecycleStateValue(state)) != 0) {
                 return false
             }
