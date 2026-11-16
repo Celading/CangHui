@@ -66,6 +66,27 @@ def dylib_install_name(path: pathlib.Path) -> str | None:
     return lines[1] if len(lines) > 1 else None
 
 
+def loaded_sdl_version(path: pathlib.Path) -> str | None:
+    """Ask the pinned copy what version it is, instead of trusting its file name."""
+    try:
+        import ctypes
+        library = ctypes.CDLL(str(path))
+        value = library.SDL_GetVersion()
+    except OSError:
+        return None
+    return f"{value // 1000000}.{(value // 1000) % 1000}.{value % 1000}"
+
+
+def install_name_is_portable(name: str) -> bool:
+    if name.startswith(("@rpath/", "@loader_path/", "@executable_path/")):
+        return True
+    try:
+        pathlib.Path(name).resolve().relative_to(ROOT.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 def release_marker(path: pathlib.Path) -> str | None:
     match = RELEASE_MARKER.search(path.read_bytes())
     if not match:
@@ -127,10 +148,17 @@ def main() -> int:
         local_dylib = SUPPLY_DIR / "libSDL3.dylib"
         if local_dylib.exists():
             install_name = dylib_install_name(local_dylib)
-            if install_name and not install_name.startswith("@rpath"):
+            if install_name and not install_name_is_portable(install_name):
                 warnings.append(f"libSDL3.dylib: install name '{install_name}' points outside the "
                                 "repository, so binaries resolve the host copy at runtime instead of "
                                 "the pinned one")
+            runtime = loaded_sdl_version(local_dylib)
+            if runtime is None:
+                warnings.append("libSDL3.dylib: cannot query SDL_GetVersion from the pinned copy")
+            elif runtime != SDL3_VERSION:
+                warnings.append(f"libSDL3.dylib: pinned copy reports {runtime}, recorded {SDL3_VERSION}")
+            else:
+                print(f"ok   libSDL3.dylib: pinned copy reports {runtime}")
         image_dylib = next((SUPPLY_DIR / name for name in
                             ("libSDL3_image.dylib", "libSDL3_image.0.dylib")
                             if (SUPPLY_DIR / name).exists()), None)

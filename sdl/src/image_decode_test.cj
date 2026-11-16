@@ -151,3 +151,10 @@ func oversizedEncodedImageIsRejectedBeforeDecode(): Unit {
     }
     @Expect(rejected, true)
 }
+
+@Test
+func runtimeVersionReportsTheLoadedSdlBuild(): Unit {
+    let version = sdlRuntimeVersion()
+    @Expect(version.startsWith("3."), true)
+    @Expect(sdlRuntimeRevision().contains("SDL-release-"), true)
+}

@@ -8,18 +8,17 @@ cd "${ROOT_DIR}"
 
 echo "==> CangHui CI on $(uname -s) ($(uname -m))"
 
-# 1. Prepare macOS SDL dylibs in sdl/.sdl3 when missing.
+# 1. Prepare the pinned macOS SDL runtime in sdl/.sdl3.
+# bootstrap-macos.sh retargets the copies to this repository and re-signs them;
+# a bare copy keeps the upstream install name and silently runs the host build.
 if [[ -f sdl/.sdl3/libSDL3.dylib && -f sdl/.sdl3/libSDL3_ttf.dylib ]]; then
   echo "==> sdl/.sdl3 dylibs present"
 else
-  if command -v brew >/dev/null 2>&1 && [[ -f /opt/homebrew/lib/libSDL3.dylib ]]; then
-    echo "==> copying Homebrew SDL dylibs into sdl/.sdl3"
-    cp /opt/homebrew/lib/libSDL3.dylib /opt/homebrew/lib/libSDL3_ttf.dylib sdl/.sdl3/
-  else
-    echo "==> SDL dylibs unavailable; run scripts/bootstrap-macos.sh or provide libSDL3/libSDL3_ttf dylibs" >&2
-    exit 2
-  fi
+  echo "==> preparing pinned SDL dylibs"
+  bash scripts/bootstrap-macos.sh
 fi
+echo "==> verifying the pinned runtime identity"
+python3 scripts/verify-sdl-provenance.py --local
 
 # Keep ImageIO/CoreText on the system's image codecs. A broad Homebrew search
 # path can replace identically named private OS libraries (including libpng).

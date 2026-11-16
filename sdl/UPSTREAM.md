@@ -41,11 +41,20 @@
   源码构建了一份（仅 JPEG/PNG 后端），SHA-256
   `881f4dac169979652ac8c0278acea235a2d8ed4cc5020c2a29324cfceec738f9`，
   仅作验证夹具，**不是**发布供给。
-- 该验证同时暴露一个 SDL3 供给问题：仓库里的 `libSDL3.dylib` 副本保留了上游
-  install name（`/opt/homebrew/opt/sdl3/lib/libSDL3.0.dylib`），所以可执行文件运行时
-  解析到的是宿主当前的 Homebrew SDL3（3.4.16），**不是**仓库里那份 3.4.12。
-  provider 若要跟固定副本走，必须先把副本的 id 改成仓库内路径并配 rpath，否则会出现
-  两个 SDL 实例（`SDL_ScaleSurface` 报 `Parameter 'surface' is invalid` 即此故）。
+- 该验证同时暴露并已修掉一个 SDL3 供给问题：仓库里的 `libSDL3.dylib` 副本原先保留了
+  上游 install name（`/opt/homebrew/opt/sdl3/lib/libSDL3.0.dylib`），可执行文件运行时
+  因此解析到宿主当前的 Homebrew SDL3（本机 3.4.16），**不是**仓库里那份 3.4.12；
+  provider 与主库会分裂成两个实例（`SDL_ScaleSurface` 报
+  `Parameter 'surface' is invalid` 即此故）。现在 `scripts/bootstrap-macos.sh`：
+
+  - 首次准备后才复制，已存在的固定副本不会被静默升级（`--force` 才替换）；
+  - 复制后 `install_name_tool -id <仓库内绝对路径>`，`libSDL3_ttf` 改为指向
+    `@loader_path/libSDL3.dylib`；
+  - `install_name_tool` 会作废代码签名，arm64 拒绝加载，故随后 ad-hoc `codesign`；
+  - `scripts/verify-sdl-provenance.py --local` 用 `SDL_GetVersion` 复核固定副本
+    确实报 `3.4.12`，并检查 install name 是否落在仓库内。
+
+  打包阶段仍由 `scripts/build-source-sdk.py` 把 id 重写成 `@rpath/...` 并配 rpath。
 
 ## `.sdl3/` Windows DLL（git 跟踪）
 
@@ -73,10 +82,8 @@
 
 - `sdl/` 是 Cangjie 对 SDL3 / SDL3_ttf 的 FFI 包装，归属 CangHui。
 - macOS 本地 dylib（`libSDL3.dylib` / `libSDL3_ttf.dylib`）不进入 git 跟踪，
-  `scripts/bootstrap-macos.sh` 从 Homebrew 软链。2026-11-16 实测本机
-  `libSDL3.dylib` 是 **3.4.12 @ `f87239e71`**（与 Windows DLL 同源），但 Homebrew
-  `sdl3` 已是 **3.4.16**：重跑 bootstrap 会把 macOS 运行时换成未取证的新版本。
-  这是已知供应链漂移风险，版本决策留给版本政策/CI 包，不在此处擅自固定。
+  `scripts/bootstrap-macos.sh` 负责准备；它把副本 id 改成仓库内路径并 ad-hoc 重签名，
+  所以本地构建与测试真的跑固定副本（`SDL_GetVersion` 可复核）。复制而不软链的原因同上。
 - Linux 使用系统 `pkg-config` 提供的 SDL3/SDL3_ttf 开发包（见 `cuic doctor`）；
   `.sdl3/libSDL3.so`、`libSDL3_ttf.so` 是本机未跟踪产物，不构成 supply。
 
