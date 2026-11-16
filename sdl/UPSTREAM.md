@@ -11,8 +11,10 @@
 - 参考发布线: `3.4.12`（见 HarmonyHap/CangHUI/UPSTREAM.md）
 - 参考 revision: `f87239e71e42da91ca317a12eefb82cfbf3393eb`
 - License: Zlib（见本目录 `LICENSE`）
-- 说明: 本地 `.sdl3/` 中的 Windows DLL 是否精确对应上述 revision **未在 Cangku 仓库内独立验证**；
-  来源/构建命令未留存，按诚实原则标为 `unknown / 待验证`。
+- 说明: 二进制内嵌 release 标记 `SDL-release-3.4.12-0-gf87239e71 (libsdl.org)`
+  （2026-11-16 从 `SDL3.dll`、`libSDL3.dll`、`libSDL3.dylib` 读回一致），
+  版本与 revision 由 `unknown` 升为**已取证**；`scripts/verify-sdl-provenance.py`
+  可重放该校验。
 
 ## SDL3_ttf
 
@@ -20,7 +22,10 @@
 - 参考发布线: `3.2.2`（见 HarmonyHap/CangHUI/UPSTREAM.md）
 - 参考 revision: `a1ce3670aec736ecbf0936c43f2f0cc53aa61e5b`
 - License: Zlib（见本目录 `LICENSE`）
-- 说明: 同上，Windows DLL 来源未在 Cangku 仓库内独立验证，标为 `unknown / 待验证`。
+- 说明: `SDL3_ttf` 不在二进制内嵌 release 标记（2026-11-16 扫描 `SDL3_ttf.dll` /
+  `libSDL3_ttf.dll` / `libSDL3_ttf.dylib` 均无 `release-` 串），`3.2.2` 只是
+  **参考发布线**，状态记为 `version: 3.2.2 (reference line, not binary-verified)`；
+  二进制身份以 SHA-256 表为准。
 
 ## `.sdl3/` Windows DLL（git 跟踪）
 
@@ -37,20 +42,37 @@
 
 - `libSDL3.dll` / `libSDL3_ttf.dll` 是 cjpm/cjc 链接名；`SDL3.dll` / `SDL3_ttf.dll`
   是 Windows 运行时加载名。两对文件内容相同（SHA-256 一致）。
-- 来源/构建参数：**unknown**（仓库内未留存下载 URL、构建脚本或校验记录）；
-  如后续能确认，应在本文件补版本、来源与复现方式。
+- 来源/构建参数：二进制可读出 `SDL3.dll` 的 SDL 版本标记与 MinGW-w64 工具链痕迹
+  （`mingw-w64-11.0.1-3build1`、GNU AS 2.41.90），但**没有留存下载 URL、构建脚本或
+  可复现构建命令**；按诚实原则记 `build: evidenced-toolchain, recipe: not-retained`，
+  不称可复现构建。`SDL3_ttf.dll` 无版本标记，只能按哈希识别。
 - 保留决策（D1=A）：保留这些 DLL 以保证 Windows 用户开箱即用；不得在未提供
-  等价自动下载/校验脚本前删除。
+  等价自动下载/校验脚本前删除。校验入口是 `scripts/verify-sdl-provenance.py`。
 
 ## Cangjie sdl 包装
 
 - `sdl/` 是 Cangjie 对 SDL3 / SDL3_ttf 的 FFI 包装，归属 CangHui。
-- macOS 本地 dylib（`libSDL3.dylib` / `libSDL3_ttf.dylib`）为本地生成/Homebrew
-  来源，不进入 git 跟踪；`scripts/bootstrap-macos.sh` 负责准备。
-- Linux 使用系统 `pkg-config` 提供的 SDL3/SDL3_ttf 开发包（见 `cuic doctor`）。
+- macOS 本地 dylib（`libSDL3.dylib` / `libSDL3_ttf.dylib`）不进入 git 跟踪，
+  `scripts/bootstrap-macos.sh` 从 Homebrew 软链。2026-11-16 实测本机
+  `libSDL3.dylib` 是 **3.4.12 @ `f87239e71`**（与 Windows DLL 同源），但 Homebrew
+  `sdl3` 已是 **3.4.16**：重跑 bootstrap 会把 macOS 运行时换成未取证的新版本。
+  这是已知供应链漂移风险，版本决策留给版本政策/CI 包，不在此处擅自固定。
+- Linux 使用系统 `pkg-config` 提供的 SDL3/SDL3_ttf 开发包（见 `cuic doctor`）；
+  `.sdl3/libSDL3.so`、`libSDL3_ttf.so` 是本机未跟踪产物，不构成 supply。
 
 ## 边界
 
 - 本文件不构成对 SDL3/SDL3_ttf 上游二进制完整性的认证。
 - 未覆盖 Linux/Android/iOS/HarmonyOS 平台库的逐项来源记录（另有
   HarmonyHap/CangHUI/UPSTREAM.md）。
+- 框架级上游关系、分叉状态与收口规则见仓库根 `UPSTREAM.md`。
+
+## 校验
+
+```sh
+python3 scripts/verify-sdl-provenance.py --local
+```
+
+脚本按本文件的 DLL 表逐项比对大小与 SHA-256，读取 `SDL-release-<version>-<n>-g<rev>`
+标记并与固定版本比对，同时报告本机未跟踪库与 Homebrew 版本漂移。任一跟踪产物
+不符即非零退出。
