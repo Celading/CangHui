@@ -19,6 +19,7 @@ INTERNAL_PATTERNS = (
     (re.compile(r"Cangku.{0,12}_helper", re.IGNORECASE), "internal Cangku helper path"),
     (re.compile(r"(?:^|[\s`/])Cangku/AGENTS\.md(?:$|[\s`])"), "internal project-set entry"),
     (re.compile(r"(?:^|[\s`/])CangHui/_helper(?:$|[/\s`])"), "member helper residue"),
+    (re.compile(r"(?:^|[\s`/(])internal-dir/"), "internal directory path reference"),
     (re.compile(r"\bISSUE-2026\d+"), "internal issue id"),
     (re.compile(r"\bCK-CANGHUI-\d+"), "internal packet id"),
 )

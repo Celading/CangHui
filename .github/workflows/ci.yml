@@ -20,8 +20,18 @@ jobs:
         run: python3 scripts/check-sdk-default.py
       - name: git diff check
         run: git diff --check
+      - name: Remote-mutation guard
+        run: |
+          bash scripts/verify-ci-remote-mutation.sh
+          bash scripts/test-ci-remote-mutation.sh
+      - name: Version mirrors
+        run: python3 scripts/test-version-mirrors.py
+      - name: Public-surface leak patterns
+        run: python3 scripts/test-public-surface-audit.py
       - name: Public surface scan
         run: python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+      - name: Native dependency closure
+        run: python3 scripts/verify-sdl-provenance.py
       - name: Active file size guard (<4000 lines)
         run: |
           find src sdl/src tools/cuic/src packages -name '*.cj' -print0 2>/dev/null \
@@ -36,16 +46,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Detect Cangjie SDK
         run: |
-          if [[ -n "${CANGJIE_HOME:-}" ]]; then
-            echo "CANGJIE_HOME=${CANGJIE_HOME}"
-            "${CANGJIE_HOME}/tools/bin/cjpm" --version
-          else
-            echo "CANGJIE_HOME not set on runner"
+          if [[ -z "${CANGJIE_HOME:-}" ]]; then
+            echo "::error title=material-missing::CANGJIE_HOME is not set on this trusted runner; the build/test lane cannot be skipped silently"
+            exit 1
           fi
+          echo "CANGJIE_HOME=${CANGJIE_HOME}"
+          "${CANGJIE_HOME}/tools/bin/cjpm" --version
       - name: Run CangHui CI
-        run: |
-          if [[ -n "${CANGJIE_HOME:-}" ]]; then
-            bash scripts/ci.sh
-          else
-            echo "Cangjie SDK unavailable on runner; full build/test skipped (recorded gap)"
-          fi
+        run: bash scripts/ci.sh

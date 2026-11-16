@@ -32,6 +32,9 @@ export DYLD_LIBRARY_PATH="${ROOT_DIR}/sdl/.sdl3"
 echo "==> CI loader environment regression"
 python3 scripts/test-ci-loader-env.py
 
+echo "==> native dependency closure"
+python3 scripts/verify-sdl-provenance.py
+
 # 2. Root framework build and tests.
 echo "==> root cjpm build + test"
 cjpm build
@@ -90,6 +93,16 @@ bash scripts/verify-privileged-release-exclusion.sh
 # 8. Public-surface checks.
 echo "==> diff check"
 git diff --check
+
+echo "==> remote-mutation guard"
+bash scripts/verify-ci-remote-mutation.sh
+bash scripts/test-ci-remote-mutation.sh
+
+echo "==> version mirrors"
+python3 scripts/test-version-mirrors.py
+
+echo "==> public-surface leak patterns"
+python3 scripts/test-public-surface-audit.py
 
 echo "==> public surface audit"
 python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
