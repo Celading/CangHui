@@ -644,6 +644,11 @@ public import chui.graphics.CANGHUI_GRAPHICS_PROTOCOL
 public import chui.graphics.FakeGraphicsAdapter
 public import chui.graphics.GraphicsAdapter
 public import chui.graphics.GraphicsAdapterCapabilities
+public import chui.graphics.GraphicsAdapterCheck
+public import chui.graphics.GraphicsAdapterConformanceReport
+public import chui.graphics.runGraphicsAdapterConformance
+public import chui.graphics.SdlGraphicsAdapter
+public import chui.graphics.sdlGraphicsBackend
 public import chui.graphics.GraphicsAdapterReceipt
 public import chui.graphics.GraphicsAdapterRequest
 public import chui.graphics.GraphicsAdapterSelection
