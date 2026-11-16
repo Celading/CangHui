@@ -57,6 +57,10 @@ echo "==> cuic build + test"
 echo "==> source-owned package matrix"
 bash scripts/test-chui-matrix.sh packages
 
+echo "==> GuardKit debug tests"
+cjpm build -i -g
+cjpm test -g src/diagnostic
+
 echo "==> external probe Option collision fixture"
 bash scripts/verify-probe-option-disambiguation.sh
 

@@ -591,6 +591,8 @@ public import chui.system.validateAppSettingKey
 public import chui.kmode.KMODE_PROTOCOL
 public import chui.kmode.KMODE_SCHEMA_REF
 public import chui.kmode.KMODE_CHANNEL_PROTOCOL
+public import chui.diagnostic.{GuardKitCounters, GuardKitKind, clearGuardKit, disableGuardKit,
+    enableGuardKit, guardKitCounters, guardKitEnabled, guardKitSnapshotJson, recordGuardKitEvent}
 public import chui.kmode.KModeCapability
 public import chui.kmode.KModeChannelBatch
 public import chui.kmode.KModeChannelConfig

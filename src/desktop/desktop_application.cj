@@ -3,6 +3,7 @@ package chui.desktop
 import sdl.WindowShapeReceipt
 
 import std.collection.ArrayList
+import chui.diagnostic.{GuardKitKind, guardKitEnabled, recordGuardKitEvent}
 import chui.system.ApplicationShell
 import sdl.{FrameInfo, GamepadButton, GamepadConnectionState, GamepadDevice, Key, MouseButton, Rect,
     SdlEventEnvelope, SdlRuntime, SdlWindow, UiEvent, WindowId, WindowMetrics, WindowSpec, WindowScaleSettings,
@@ -1267,6 +1268,9 @@ public class DesktopApplication <: Resource {
     /** Convenience blocking loop built entirely from the public non-blocking pump/step surface. */
     public func run(): Unit {
         if (closed) { return }
+        if (guardKitEnabled()) {
+            recordGuardKitEvent(GuardKitKind.Lifecycle, "app-run", correlation: "desktop")
+        }
         var failure: ?Exception = None
         try {
             while (!closed && windows.sessionCount() > 0) {

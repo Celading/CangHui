@@ -12,3 +12,4 @@ CANGHUI_FRAME_TRACE_MAX_FRAMES
 canghui.frame-trace.v0
 canghui.frame-replay.v0
 cui.frame.replay
+canghui.guard-kit.v0

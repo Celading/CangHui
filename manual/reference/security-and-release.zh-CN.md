@@ -30,6 +30,20 @@ loopback夹具，不由框架或CUIC启动。下载内容不执行、不派发�
 socket/pipe，不解释 shell 字符串。cuic 只把最多 128 条、64 KiB 的白名单 UI 脚本交给
 自己启动的 debug 应用；应用逐帧走正常命中/焦点/键盘事件路径，输出结构化观察后退出。
 
+### GuardKit
+
+GuardKit 是同一条政策下的**开发期诊断日志**：整包编译在 `@When[debug]` 内，发布构建里没有
+事件存储、没有协议串、也没有脱敏表，只留一个返回 `false` 的空实现。
+
+- 它是插桩，不是通道：没有 socket、listener、文件、子进程或命令解释器，也不接受任何输入。
+- 事件有界：内存里最多保留 4096 条，每个会话有字节预算，单条 detail 上限 120 rune；
+  超出时先丢最旧的，并报告丢弃数。
+- 入账前统一脱敏：私有路径变 `<path>`、凭据形态变 `<redacted>`、长不透明串变 `<token>`，
+  事件名与 correlation 只保留标识符安全字符。
+- `guardKitSnapshotJson()` 输出 `canghui.guard-kit.v0` 与计数/保留事件；
+  `scripts/verify-privileged-release-exclusion.sh` 证明协议串不在发布可执行文件中。
+- 诊断包的测试这样跑：`cjpm build -i -g && cjpm test -g src/diagnostic`。
+
 脚本命令失败会停止后续命令，最终 `complete` 保留 `ok=false`，并经正常应用清理
 路径传播异常。自定义 main 捕获异常时应返回非零退出码；调用方还应核对逐条回执
 和业务状态，不能把“事件已派发”当成“目标动作已完成”。这不改变发布版排除策略。

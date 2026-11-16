@@ -1,8 +1,20 @@
 package chui.media
 
 import sdl.{Renderer, Texture, clearCachedImages, invalidateCachedImage}
+import chui.diagnostic.{GuardKitKind, guardKitEnabled, recordGuardKitEvent}
 
 // The renderer owns the cache and closes its textures before SDL_DestroyRenderer.
+@When[debug]
+protected func sharedTexture(renderer: Renderer, path: String): ?Texture {
+    let texture = renderer.cachedImage(path)
+    if (guardKitEnabled()) {
+        let hit = if (texture.isSome()) { 1 } else { 0 }
+        recordGuardKitEvent(GuardKitKind.Cache, "image", code: hit, detail: path)
+    }
+    texture
+}
+
+@When[!debug]
 protected func sharedTexture(renderer: Renderer, path: String): ?Texture {
     renderer.cachedImage(path)
 }

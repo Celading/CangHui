@@ -38,6 +38,26 @@ text. cuic gives only the debug child it starts a whitelist script bounded to
 128 commands and 64 KiB. The app routes ordinary hit/focus/key events, emits a
 structured observation, and exits.
 
+### GuardKit
+
+GuardKit is the development-only diagnostic log behind that same policy. It is
+compiled under `@When[debug]`, so a release build contains no event store, no
+protocol string and no redaction tables; the release surface is a no-op that
+reports `false`.
+
+- It is instrumentation, not a channel: no socket, listener, file, subprocess or
+  command interpreter, and it never accepts input.
+- Events are bounded: at most 4096 kept in memory, byte budget per session, detail
+  capped at 120 runes. The oldest entries are dropped first and the drop count is
+  reported.
+- Every value is redacted before storage: private paths become `<path>`, credential
+  shaped values become `<redacted>`, long opaque tokens become `<token>`, and
+  event names/correlation ids keep only identifier-safe bytes.
+- `guardKitSnapshotJson()` returns `canghui.guard-kit.v0` with counters and the
+  retained events. `scripts/verify-privileged-release-exclusion.sh` proves the
+  protocol string is absent from release executables.
+- Debug tests for it run with `cjpm build -i -g && cjpm test -g src/diagnostic`.
+
 A command failure stops the remaining script. The final `complete` receipt retains
 `ok=false`, and the failure propagates through normal application cleanup. A custom
 main that catches it should return a nonzero exit code. Consumers must also check
