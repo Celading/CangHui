@@ -127,9 +127,10 @@ Receipt: {"protocol":"canghui.harmony-projection/v1", ... ,
 `aarch64-linux-ohos`，生成一次性 hvigor 工程（ArkTS 壳、资源、预编译 Cangjie 库），
 hvigor 只负责 ArkTS 编译与 HAP 打包。
 
-前置：OHOS 版仓颉 SDK（默认 `~/.cangjie-sdk/6.1/cangjie`，可用
-`CANGHUI_OHOS_CANGJIE_HOME` 覆盖）、已准备的 provider pack（`CANGHUI_HARMONY_PROVIDER`）、
-DevEco hvigor 与 OpenHarmony sysroot。产品需在 `canghui.toml` 声明
+前置：OHOS 版仓颉 SDK（必须由 `CANGHUI_OHOS_CANGJIE_HOME` 或 `--toolchain` 提供，
+没有隐式默认路径）、已准备的 provider pack（`CANGHUI_HARMONY_PROVIDER` 或
+`--provider`）、DevEco hvigor 与 OpenHarmony sysroot（`CANGHUI_DEVECO_HOME` 或
+`--deveco`）。产品需在 `canghui.toml` 声明
 `entry-function = "runHarmonyApp"`（`public (Int32, Int32, Float32) -> Unit`）。
 
 ```bash

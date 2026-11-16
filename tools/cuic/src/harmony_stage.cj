@@ -7,9 +7,16 @@ import std.fs.{Directory, File, Path, exists}
 import std.process.{ProcessRedirect, executeWithOutput}
 
 let HARMONY_STAGE_PROTOCOL = "canghui.harmony-stage/v1"
-let HARMONY_STAGE_DEFAULT_TOOLCHAIN = ""
-let HARMONY_STAGE_DEFAULT_PROVIDER = ""
 let HARMONY_STAGE_DEFAULT_DEVECO = "/Applications/DevTools/DevEco-Studio.app/Contents"
+
+/**
+ * Reads one optional environment value, returning "" when it is unset.
+ */
+func harmonyStageEnv(name: String): String {
+    let value = getVariable(name)
+    if (value.isSome()) { return value.getOrThrow() }
+    ""
+}
 
 /**
  * Options for `cuic stage harmony`.
@@ -53,7 +60,7 @@ func harmonyStageCommand(args: Array<String>, start: Int64, framework: String): 
         else { absoluteHarmonyPath(project, options.output) }
     let toolchain = if (options.toolchain.size == 0) { harmonyStageToolchain() } else { options.toolchain }
     let provider = if (options.provider.size == 0) { harmonyStageProvider() } else { options.provider }
-    let devEco = if (options.devEco.size == 0) { HARMONY_STAGE_DEFAULT_DEVECO } else { options.devEco }
+    let devEco = if (options.devEco.size == 0) { harmonyStageDevEco() } else { options.devEco }
     validateHarmonyStageInputs(toolchain, provider, devEco)
     if (!harmonyStageSignModeValid(options.signMode)) {
         throw CuicError("--sign must be one of none|debug|material, got '${options.signMode}'")
@@ -190,15 +197,23 @@ func harmonyStageCompilerVersion(toolchain: String): String {
 }
 
 func harmonyStageToolchain(): String {
-    let configured = getVariable("CANGHUI_OHOS_CANGJIE_HOME")
-    if (configured.isSome() && !configured.getOrThrow().isEmpty()) { return configured.getOrThrow() }
-    HARMONY_STAGE_DEFAULT_TOOLCHAIN
+    let configured = harmonyStageEnv("CANGHUI_OHOS_CANGJIE_HOME")
+    if (!configured.isEmpty()) { return configured }
+    throw CuicError("--toolchain is required: set CANGHUI_OHOS_CANGJIE_HOME " +
+        "or pass --toolchain <dir>")
 }
 
 func harmonyStageProvider(): String {
-    let configured = getVariable("CANGHUI_HARMONY_PROVIDER")
-    if (configured.isSome() && !configured.getOrThrow().isEmpty()) { return configured.getOrThrow() }
-    HARMONY_STAGE_DEFAULT_PROVIDER
+    let configured = harmonyStageEnv("CANGHUI_HARMONY_PROVIDER")
+    if (!configured.isEmpty()) { return configured }
+    throw CuicError("--provider is required: set CANGHUI_HARMONY_PROVIDER " +
+        "or pass --provider <dir>")
+}
+
+func harmonyStageDevEco(): String {
+    let configured = harmonyStageEnv("CANGHUI_DEVECO_HOME")
+    if (!configured.isEmpty()) { return configured }
+    HARMONY_STAGE_DEFAULT_DEVECO
 }
 
 func validateHarmonyStageInputs(toolchain: String, provider: String, devEco: String): Unit {

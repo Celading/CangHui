@@ -16,6 +16,9 @@ def main():
         shutil.copy2(ci, scripts / "ci.sh")
         # Avoid recursive execution: the fixture exercises ci.sh, not this test.
         (scripts / "test-ci-loader-env.py").write_text("pass\n", encoding="utf-8")
+        # The closure check needs the real supply tree; this fixture only owns the
+        # loader environment, and the mocked cjpm fails before the check matters.
+        (scripts / "verify-sdl-provenance.py").write_text("pass\n", encoding="utf-8")
         libs = root / "sdl" / ".sdl3"
         libs.mkdir(parents=True)
         for name in ("libSDL3.dylib", "libSDL3_ttf.dylib"):

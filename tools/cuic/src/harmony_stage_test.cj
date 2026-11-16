@@ -1,5 +1,6 @@
 package cuic
 
+import std.env.{getVariable, removeVariable, setVariable}
 import std.fs.{Directory, exists, removeIfExists}
 
 /**
@@ -274,4 +275,56 @@ func harmonyStageManifestParsesExpectedFrameRate(): Unit {
         "expected-frame-rate = \"60,120,120\"\n"
     )
     @Expect(manifest.harmonyExpectedFrameRate, "60,120,120")
+}
+
+func restoreHarmonyEnv(name: String, value: Option<String>): Unit {
+    if (value.isSome()) {
+        setVariable(name, value.getOrThrow())
+    } else {
+        removeVariable(name)
+    }
+}
+
+@Test
+func harmonyStageToolchainAndProviderRequireConfiguration(): Unit {
+    let savedToolchain = getVariable("CANGHUI_OHOS_CANGJIE_HOME")
+    let savedProvider = getVariable("CANGHUI_HARMONY_PROVIDER")
+    try {
+        removeVariable("CANGHUI_OHOS_CANGJIE_HOME")
+        removeVariable("CANGHUI_HARMONY_PROVIDER")
+        var toolchainFailed = false
+        try {
+            let _ = harmonyStageToolchain()
+        } catch (_: CuicError) {
+            toolchainFailed = true
+        }
+        @Expect(toolchainFailed, true)
+        var providerFailed = false
+        try {
+            let _ = harmonyStageProvider()
+        } catch (_: CuicError) {
+            providerFailed = true
+        }
+        @Expect(providerFailed, true)
+        setVariable("CANGHUI_OHOS_CANGJIE_HOME", "/tmp/ohos-toolchain")
+        setVariable("CANGHUI_HARMONY_PROVIDER", "/tmp/harmony-provider")
+        @Expect(harmonyStageToolchain(), "/tmp/ohos-toolchain")
+        @Expect(harmonyStageProvider(), "/tmp/harmony-provider")
+    } finally {
+        restoreHarmonyEnv("CANGHUI_OHOS_CANGJIE_HOME", savedToolchain)
+        restoreHarmonyEnv("CANGHUI_HARMONY_PROVIDER", savedProvider)
+    }
+}
+
+@Test
+func harmonyStageDevEcoPrefersEnvironment(): Unit {
+    let saved = getVariable("CANGHUI_DEVECO_HOME")
+    try {
+        setVariable("CANGHUI_DEVECO_HOME", "/tmp/deveco")
+        @Expect(harmonyStageDevEco(), "/tmp/deveco")
+        removeVariable("CANGHUI_DEVECO_HOME")
+        @Expect(harmonyStageDevEco(), HARMONY_STAGE_DEFAULT_DEVECO)
+    } finally {
+        restoreHarmonyEnv("CANGHUI_DEVECO_HOME", saved)
+    }
 }

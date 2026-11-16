@@ -128,9 +128,9 @@ Prerequisites, all discoverable from files:
 
 | Need | Default / override |
 | --- | --- |
-| OHOS-capable Cangjie SDK (must expose `build-tools/tools/bin/cjpm` and `api/lib/linux_ohos_aarch64_cjnative`) | `~/.cangjie-sdk/6.1/cangjie`, override `CANGHUI_OHOS_CANGJIE_HOME` |
-| Prepared provider pack (`sdl/.sdl3-ohos` with 4 `.so` files) | `CANGHUI_HARMONY_PROVIDER` |
-| DevEco hvigor + OpenHarmony sysroot | `/Applications/DevTools/DevEco-Studio.app/Contents`, override `--deveco` |
+| OHOS-capable Cangjie SDK (must expose `build-tools/tools/bin/cjpm` and `api/lib/linux_ohos_aarch64_cjnative`) | required: `CANGHUI_OHOS_CANGJIE_HOME` or `--toolchain` |
+| Prepared provider pack (`sdl/.sdl3-ohos` with 4 `.so` files) | required: `CANGHUI_HARMONY_PROVIDER` or `--provider` |
+| DevEco hvigor + OpenHarmony sysroot | `/Applications/DevTools/DevEco-Studio.app/Contents`, override `CANGHUI_DEVECO_HOME` or `--deveco` |
 
 The product must declare the function the generated host starts:
 
