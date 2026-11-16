@@ -9,7 +9,7 @@ native bridge. It is a **sample**, not a HAP project and not a release claim.
 The sample was built, signed (with an already-authorized Huawei debug profile), installed and
 replayed on `LMR-AL00` (API 26): attach/resize/frame/detach plus six negative cases ran through
 the framework bridge, and the renderer produced a captured frame
-(`1276x2848`, see `manual/reference/harmony-end-to-end.md`).
+(`1276x2848`, captured from a pre-started ability while the device was locked).
 It ran under `aa pre-start` because a locked developer-mode device refuses `aa start`.
 The same run surfaced and fixed a real gap: the text backend probed no HarmonyOS
 `/system/fonts` path, so every HarmonyOS app died in `Renderer.init`.
