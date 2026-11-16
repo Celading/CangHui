@@ -532,6 +532,8 @@ public import chui.host.replayMobileHostSemantics
 public import chui.host.canghui_ios_host_abi_version
 public import chui.host.cangjiegui_ios_host_abi_version
 public import chui.host.systemThemePreferenceName
+public import chui.host.appLifecycleTransitionAllowed
+public import chui.host.validateAppLifecycleTransition
 public import chui.host.touchPhaseName
 public import chui.system.CANGHUI_APPLICATION_SHELL_PROTOCOL
 public import chui.system.CANGHUI_APPLICATION_SETTINGS_PROTOCOL

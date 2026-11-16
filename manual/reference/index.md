@@ -26,6 +26,7 @@
 - [调试协议决策](protocol-decision.zh-CN.md)
 - [减少动效策略](reduced-motion.zh-CN.md)
 - [场景 diff 与事务回执](scene-diff-receipt.zh-CN.md)
+- [Host 契约一致性](host-conformance.zh-CN.md)
 - [应用外壳](application-shell.zh-CN.md)
 - [应用打包](application-packaging.zh-CN.md)
 - [Windows 安装包与便携包](windows-installer.zh-CN.md)
