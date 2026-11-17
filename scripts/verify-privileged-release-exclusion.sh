@@ -20,12 +20,12 @@ RUN_LIBRARY_PATH="${ROOT_DIR}/sdl/.sdl3:${CANGJIE_RUNTIME_DIR}:${DYLD_LIBRARY_PA
 mkdir -p "${WORK_ROOT}"
 
 echo "==> build release/debug cuic"
-(cd "${ROOT_DIR}/tools/cuic" && cjpm build --target-dir "${CUIC_RELEASE}")
-(cd "${ROOT_DIR}/tools/cuic" && cjpm build -g --target-dir "${CUIC_DEBUG}")
+(cd "${ROOT_DIR}/tools/cuic" && cjpm build -j 1 --target-dir "${CUIC_RELEASE}")
+(cd "${ROOT_DIR}/tools/cuic" && cjpm build -g -j 1 --target-dir "${CUIC_DEBUG}")
 
 echo "==> build release/debug kMode fixture"
-(cd "${FIXTURE}" && cjpm build --target-dir "${APP_RELEASE}")
-(cd "${FIXTURE}" && cjpm build -g --target-dir "${APP_DEBUG}")
+(cd "${FIXTURE}" && cjpm build -j 1 --target-dir "${APP_RELEASE}")
+(cd "${FIXTURE}" && cjpm build -g -j 1 --target-dir "${APP_DEBUG}")
 
 CUIC_RELEASE_BIN="${CUIC_RELEASE}/release/bin/main"
 CUIC_DEBUG_BIN="${CUIC_DEBUG}/debug/bin/main"

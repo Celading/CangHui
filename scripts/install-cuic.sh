@@ -109,7 +109,7 @@ if [[ -d "${WORK_DIR}/CangHui/tools/cuic/delivery/engines/canghui-package" && -e
     printf '%s\n' 'Private engine already exists; use a new install root or select a versioned bundle explicitly.' >&2
     exit 1
 fi
-cjpm install --path "${WORK_DIR}/CangHui/tools/cuic" --root "${INSTALL_ROOT}"
+cjpm install -j 1 --path "${WORK_DIR}/CangHui/tools/cuic" --root "${INSTALL_ROOT}"
 # Thin delivery helpers travel with standalone CUIC. Private engine data, when
 # supplied in the source pack, stays beside the helper and never enters PATH.
 if [[ -f "${WORK_DIR}/CangHui/tools/cuic/delivery/installer.py" ]]; then

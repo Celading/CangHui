@@ -2,6 +2,11 @@
 
 set -euo pipefail
 
+# The Cangjie driver links with `-syslibroot /` unless SDKROOT names the macOS SDK.
+if [[ "$(uname -s)" == "Darwin" && -z "${SDKROOT:-}" ]]; then
+  export SDKROOT="$(xcrun --show-sdk-path)"
+fi
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FIXTURE_DIR="${TMPDIR:-/tmp}/canghui-cli-smoke"
 REMOTE_FIXTURE_DIR="${TMPDIR:-/tmp}/canghui-cli-remote-smoke"
@@ -10,7 +15,15 @@ FAKE_LOCK_FILE="${TMPDIR:-/tmp}/canghui-cli-fake-lock"
 FRAMEWORK_ROOT="$(cd "${ROOT_DIR}/../.." && pwd)"
 DEBUG_CUIC="${ROOT_DIR}/target/debug/bin/main"
 
-(cd "${ROOT_DIR}" && cjpm build -g)
+# Install the CLI into a fresh temp root instead of relying on a ${ROOT_DIR}/bin/cuic that
+# some earlier manual install left behind. A stale binary here used to make this smoke test
+# hang inside cjpm's dependency scan, and it made CI depend on state outside the repository.
+CUIC_INSTALL_ROOT="${TMPDIR:-/tmp}/canghui-cli-smoke-install"
+rm -rf "${CUIC_INSTALL_ROOT}"
+cjpm install -j 1 --path "${ROOT_DIR}" --root "${CUIC_INSTALL_ROOT}"
+CUIC_BIN="${CUIC_INSTALL_ROOT}/bin/cuic"
+
+(cd "${ROOT_DIR}" && cjpm build -g -j 1)
 
 run_debug_cuic() {
     CANGHUI_CLI_ROOT="${ROOT_DIR}" "${DEBUG_CUIC}" "$@"
@@ -21,24 +34,29 @@ rm -rf "${REMOTE_FIXTURE_DIR}"
 rm -rf "${FAKE_BIN_DIR}"
 rm -f "${FAKE_LOCK_FILE}"
 
-"${ROOT_DIR}/bin/cuic" version | grep -Fq 'cuic 0.7.0 (development@unembedded)'
-"${ROOT_DIR}/bin/cuic" examples | grep -q '^notepad$'
-"${ROOT_DIR}/bin/cuic" init "${FIXTURE_DIR}" --name canghui_cli_smoke --platform macos \
+"${CUIC_BIN}" version | grep -Fq 'cuic 0.7.0 (development@unembedded)'
+"${CUIC_BIN}" examples | grep -q '^notepad$'
+"${CUIC_BIN}" init "${FIXTURE_DIR}" --name canghui_cli_smoke --platform macos \
     --canghui-path "${FRAMEWORK_ROOT}"
 test -f "${FIXTURE_DIR}/assets/fonts/HarmonyOS_Sans_SC.ttf"
 test -f "${FIXTURE_DIR}/assets/fonts/HARMONYOS_SANS_LICENSE.txt"
 test -f "${FIXTURE_DIR}/assets/fonts/HARMONYOS_SANS_SOURCE.txt"
 test -f "${FIXTURE_DIR}/canghui.toml"
-MACOS_DOCTOR_JSON="$("${ROOT_DIR}/bin/cuic" doctor macos --project "${FIXTURE_DIR}" --json)"
+MACOS_DOCTOR_JSON="$("${CUIC_BIN}" doctor macos --project "${FIXTURE_DIR}" --json)"
 printf '%s' "${MACOS_DOCTOR_JSON}" | grep -q '"schema":"canghui.doctor.v0"'
 printf '%s' "${MACOS_DOCTOR_JSON}" | grep -q '"requestedTarget":"macos"'
 printf '%s' "${MACOS_DOCTOR_JSON}" | grep -q '"exitCode":0'
-"${ROOT_DIR}/bin/cuic" scripts list "${FIXTURE_DIR}" | grep -q '^  check:'
+"${CUIC_BIN}" scripts list "${FIXTURE_DIR}" | grep -q '^  check:'
 (
     cd "${FIXTURE_DIR}"
-    "${ROOT_DIR}/bin/cuic" check
+    # The project `check` script runs doctor+test+build; run test and build explicitly so the
+    # compile gets --jobs 1. cjc deadlocks while dumping dependencies when cjpm spawns several
+    # scanners (sample stack: DumpDepPackage -> fwrite -> write on a pipe nobody drains), which
+    # used to leave this step hanging at 0% CPU for tens of minutes.
+    "${CUIC_BIN}" test macos --jobs 1 "${FIXTURE_DIR}"
+    "${CUIC_BIN}" build macos --jobs 1 "${FIXTURE_DIR}"
 )
-MAC_PACKAGE_JSON="$("${ROOT_DIR}/bin/cuic" package build macos "${FIXTURE_DIR}" --json)"
+MAC_PACKAGE_JSON="$("${CUIC_BIN}" package build macos "${FIXTURE_DIR}" --json)"
 printf '%s' "${MAC_PACKAGE_JSON}" | grep -q '"schema":"canghui.packaging-artifact.v0"'
 printf '%s' "${MAC_PACKAGE_JSON}" | grep -q '"executableIncluded":true'
 test -x "${FIXTURE_DIR}/dist/canghui_cli_smoke.app/Contents/MacOS/canghui_cli_smoke"
@@ -51,35 +69,35 @@ if grep -q '/Users/' "${FIXTURE_DIR}/dist/canghui_cli_smoke.app/Contents/Resourc
     exit 1
 fi
 
-WINDOWS_PACKAGE_JSON="$("${ROOT_DIR}/bin/cuic" package build windows "${FIXTURE_DIR}" --json)"
+WINDOWS_PACKAGE_JSON="$("${CUIC_BIN}" package build windows "${FIXTURE_DIR}" --json)"
 printf '%s' "${WINDOWS_PACKAGE_JSON}" | grep -q '"artifactKind":"windows-unsigned-resource-input-tree"'
 printf '%s' "${WINDOWS_PACKAGE_JSON}" | grep -q '"executableIncluded":false'
 test -f "${FIXTURE_DIR}/dist/canghui_cli_smoke/canghui_cli_smoke.exe.manifest"
 test -f "${FIXTURE_DIR}/dist/canghui_cli_smoke/canghui_cli_smoke.version.rc"
 test -f "${FIXTURE_DIR}/dist/canghui_cli_smoke/AppUserModelID.txt"
 
-LINUX_PACKAGE_JSON="$("${ROOT_DIR}/bin/cuic" package build linux "${FIXTURE_DIR}" \
+LINUX_PACKAGE_JSON="$("${CUIC_BIN}" package build linux "${FIXTURE_DIR}" \
     --output dist/linux-input --json)"
 printf '%s' "${LINUX_PACKAGE_JSON}" | grep -q '"artifactKind":"linux-unsigned-desktop-input-tree"'
 test -f "${FIXTURE_DIR}/dist/linux-input/canghui_cli_smoke.desktop"
 test -f "${FIXTURE_DIR}/dist/linux-input/share/applications/dev.canghui.canghui_cli_smoke.desktop"
 
-if "${ROOT_DIR}/bin/cuic" package build windows "${FIXTURE_DIR}" >/dev/null 2>&1; then
+if "${CUIC_BIN}" package build windows "${FIXTURE_DIR}" >/dev/null 2>&1; then
     echo "error: package build unexpectedly replaced a non-empty output directory" >&2
     exit 1
 fi
-if "${ROOT_DIR}/bin/cuic" package build linux "${FIXTURE_DIR}" --output ../escape >/dev/null 2>&1; then
+if "${CUIC_BIN}" package build linux "${FIXTURE_DIR}" --output ../escape >/dev/null 2>&1; then
     echo "error: package build unexpectedly accepted an escaping output directory" >&2
     exit 1
 fi
 mkdir -p "${FIXTURE_DIR}/recursive-resource"
 sed -i.bak 's/resources = \[\]/resources = ["recursive-resource"]/' "${FIXTURE_DIR}/canghui.toml"
-if "${ROOT_DIR}/bin/cuic" package build linux "${FIXTURE_DIR}" \
+if "${CUIC_BIN}" package build linux "${FIXTURE_DIR}" \
     --output recursive-resource/package-output >/dev/null 2>&1; then
     echo "error: package build unexpectedly nested its output inside a declared resource" >&2
     exit 1
 fi
-"${ROOT_DIR}/bin/cuic" init "${REMOTE_FIXTURE_DIR}" --name canghui_cli_remote_smoke --platform macos
+"${CUIC_BIN}" init "${REMOTE_FIXTURE_DIR}" --name canghui_cli_remote_smoke --platform macos
 grep -q 'git = "https://github.com/Celading/CangHui.git"' "${REMOTE_FIXTURE_DIR}/cjpm.toml"
 grep -q 'commitId = "8a22a7f501499b005816242b62d1067cac78256f"' "${REMOTE_FIXTURE_DIR}/cjpm.toml"
 grep -q -- '--set-runtime-rpath' "${REMOTE_FIXTURE_DIR}/cjpm.toml"
@@ -107,7 +125,7 @@ expect_missing_lock_failure() {
 }
 
 expect_missing_lock_failure build \
-    "${ROOT_DIR}/bin/cuic" build macos "${REMOTE_FIXTURE_DIR}"
+    "${CUIC_BIN}" build macos --jobs 1 "${REMOTE_FIXTURE_DIR}"
 expect_missing_lock_failure kmode \
     run_debug_cuic kmode list "${REMOTE_FIXTURE_DIR}"
 expect_missing_lock_failure probe \
@@ -117,7 +135,7 @@ expect_missing_lock_failure snapshot \
 expect_missing_lock_failure lifecycle-alias \
     run_debug_cuic snapshot-ui "${REMOTE_FIXTURE_DIR}"
 set +e
-MISSING_LOCK_DOCTOR="$("${ROOT_DIR}/bin/cuic" doctor macos --project "${REMOTE_FIXTURE_DIR}" --json 2>&1)"
+MISSING_LOCK_DOCTOR="$("${CUIC_BIN}" doctor macos --project "${REMOTE_FIXTURE_DIR}" --json 2>&1)"
 MISSING_LOCK_DOCTOR_CODE=$?
 set -e
 if [[ ${MISSING_LOCK_DOCTOR_CODE} -eq 0 ]] || \
@@ -141,14 +159,14 @@ printf '%s\n' \
     > "${FAKE_BIN_DIR}/cjpm"
 chmod +x "${FAKE_BIN_DIR}/cjpm"
 CANGHUI_TEST_LOCK_SOURCE="${FAKE_LOCK_FILE}" PATH="${FAKE_BIN_DIR}:${PATH}" \
-    "${ROOT_DIR}/bin/cuic" dependency update "${REMOTE_FIXTURE_DIR}" |
+    "${CUIC_BIN}" dependency update "${REMOTE_FIXTURE_DIR}" |
     grep -q 'CangHui dependency locked at 8a22a7f501499b005816242b62d1067cac78256f'
 
 sed -i.bak 's/8a22a7f501499b005816242b62d1067cac78256f/deadbeefdeadbeefdeadbeefdeadbeefdeadbeef/' \
     "${REMOTE_FIXTURE_DIR}/cjpm.toml"
 LOCK_BEFORE_MISMATCH="$(shasum -a 256 "${REMOTE_FIXTURE_DIR}/cjpm.lock" | awk '{print $1}')"
 set +e
-MISMATCH_OUTPUT="$("${ROOT_DIR}/bin/cuic" test macos "${REMOTE_FIXTURE_DIR}" 2>&1)"
+MISMATCH_OUTPUT="$("${CUIC_BIN}" test macos --jobs 1 "${REMOTE_FIXTURE_DIR}" 2>&1)"
 MISMATCH_CODE=$?
 set -e
 if [[ ${MISMATCH_CODE} -eq 0 ]] || [[ "${MISMATCH_OUTPUT}" != *"does not match the manifest"* ]]; then
@@ -249,7 +267,7 @@ IOS_STALE_SIGNED_PACKAGE_JSON="$(run_debug_cuic kmode call mobile-host-replay \
 printf '%s' "${IOS_STALE_SIGNED_PACKAGE_JSON}" | grep -q '"state":"rejected"'
 printf '%s' "${IOS_STALE_SIGNED_PACKAGE_JSON}" | grep -q '"signedPackage":false'
 
-SYMBOL_CATALOG_JSON="$("${ROOT_DIR}/bin/cuic" symbol list --json)"
+SYMBOL_CATALOG_JSON="$("${CUIC_BIN}" symbol list --json)"
 printf '%s' "${SYMBOL_CATALOG_JSON}" | grep -q '"schema":"canghui.symbol.catalog.v0"'
 printf '%s' "${SYMBOL_CATALOG_JSON}" | grep -q '"id":"material"'
 printf '%s' "${SYMBOL_CATALOG_JSON}" | grep -q '"id":"ant"'
@@ -257,20 +275,20 @@ printf '%s' "${SYMBOL_CATALOG_JSON}" | grep -q '"id":"arco"'
 
 (
     cd "${FIXTURE_DIR}"
-    "${ROOT_DIR}/bin/cuic" symbol generate material:plus@primary_add ant:check arco:right \
+    "${CUIC_BIN}" symbol generate material:plus@primary_add ant:check arco:right \
         --output generated_symbols.cj --package canghui_cli_smoke
     grep -q 'MaterialSymbolProvider(included: \["add"\])' generated_symbols.cj
     grep -q 'AntSymbolProvider(included: \["check"\])' generated_symbols.cj
     grep -q 'ArcoSymbolProvider(included: \["right"\])' generated_symbols.cj
 )
 
-if "${ROOT_DIR}/bin/cuic" symbol generate material:add material:plus \
+if "${CUIC_BIN}" symbol generate material:add material:plus \
     --output "${FIXTURE_DIR}/duplicate-symbols.cj" --package canghui_cli_smoke; then
     echo "error: alias-equivalent Symbol selections unexpectedly passed" >&2
     exit 1
 fi
 
-if "${ROOT_DIR}/bin/cuic" symbol generate material:add@action ant:plus@action \
+if "${CUIC_BIN}" symbol generate material:add@action ant:plus@action \
     --output "${FIXTURE_DIR}/colliding-symbols.cj" --package canghui_cli_smoke; then
     echo "error: cross-provider Symbol export collision unexpectedly passed" >&2
     exit 1
@@ -281,19 +299,19 @@ if run_debug_cuic probe diff "${ROOT_DIR}/testdata/duplicate-probe"; then
     exit 1
 fi
 
-if "${ROOT_DIR}/bin/cuic" doctor android; then
+if "${CUIC_BIN}" doctor android; then
     echo "error: Android doctor unexpectedly passed" >&2
     exit 1
 fi
 
-if ANDROID_DOCTOR_JSON="$("${ROOT_DIR}/bin/cuic" doctor android --json)"; then
+if ANDROID_DOCTOR_JSON="$("${CUIC_BIN}" doctor android --json)"; then
     echo "error: Android JSON doctor unexpectedly passed" >&2
     exit 1
 fi
 printf '%s' "${ANDROID_DOCTOR_JSON}" | grep -q '"status":"unsupported"'
 printf '%s' "${ANDROID_DOCTOR_JSON}" | grep -q '"exitCode":1'
 
-if "${ROOT_DIR}/bin/cuic" build linux "${FIXTURE_DIR}"; then
+if "${CUIC_BIN}" build linux "${FIXTURE_DIR}"; then
     echo "error: cross-host Linux build unexpectedly passed" >&2
     exit 1
 fi

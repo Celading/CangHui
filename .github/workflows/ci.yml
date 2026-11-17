@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+# Both lanes end with a machine-readable receipt (scripts/ci-receipt.py) that records the
+# toolchain, base SHA, per-step exit codes, test totals, artifact hashes and skip reasons.
+# A missing receipt is an error: "green log without evidence" is not a pass here.
 jobs:
   audit:
     name: Public audit (fork-safe)
@@ -16,31 +19,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Validate default SDK package identity
-        run: python3 scripts/check-sdk-default.py
-      - name: git diff check
-        run: git diff --check
-      - name: Remote-mutation guard
-        run: |
-          bash scripts/verify-ci-remote-mutation.sh
-          bash scripts/test-ci-remote-mutation.sh
-      - name: Version mirrors
-        run: python3 scripts/test-version-mirrors.py
-      - name: Public-surface leak patterns
-        run: python3 scripts/test-public-surface-audit.py
-      - name: Public surface scan
-        run: python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
-      - name: Native dependency closure
-        run: python3 scripts/verify-sdl-provenance.py
-      - name: Active file size guard (<4000 lines)
-        run: |
-          find src sdl/src tools/cuic/src packages -name '*.cj' -print0 2>/dev/null \
-            | xargs -0 wc -l \
-            | awk '$2 != "total" && $1 >= 4000 {print; bad=1} END {exit bad}'
+      - name: Fast audit lane
+        run: bash scripts/ci-audit.sh
+      - name: Upload audit receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-receipt
+          path: target/audit-receipt.json
+          if-no-files-found: error
 
   build-test:
     name: Build & test (trusted lane)
     runs-on: macos-14
+    # Fork pull requests carry unreviewed code and no secrets, so the build lane is skipped
+    # there by policy; the audit lane still runs every fast check.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
@@ -54,3 +47,10 @@ jobs:
           "${CANGJIE_HOME}/tools/bin/cjpm" --version
       - name: Run CangHui CI
         run: bash scripts/ci.sh
+      - name: Upload CI receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-receipt
+          path: target/ci-receipt.json
+          if-no-files-found: error

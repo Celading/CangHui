@@ -6,6 +6,7 @@ import pathlib
 import signal
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -32,8 +33,13 @@ class HarmonyFileTypeTests(unittest.TestCase):
         (self.project / "src/main.cj").write_text("package consumer\n")
         (self.project / "assets/data.bin").write_bytes(b"resource")
         (self.provider / "payload.so").write_bytes(b"synthetic, never executed")
+        # Read the expected framework version from the framework itself: a hardcoded value
+        # here drifts on every version change and turns a version bump into a red CI step.
+        framework_version = tomllib.loads(
+            (self.framework / "cjpm.toml").read_text())["package"]["version"]
         (self.provider / "canghui-harmony-provider.env").write_text(
-            'schema=canghui.harmony-provider/v1\nproviderVersion=test\nframeworkVersion=0.18.0\n'
+            'schema=canghui.harmony-provider/v1\nproviderVersion=test\n'
+            f'frameworkVersion={framework_version}\n'
             'frameworkCommit=' + '1' * 40 + '\nframeworkAbi=canghui.harmony-native-surface/v1\n'
             'inputAbi=canghui.harmony-pointer/v2\nprojectionProtocol=canghui.harmony-projection/v1\n'
             'targetAbi=arm64-v8a\nartifacts=payload.so\n')
