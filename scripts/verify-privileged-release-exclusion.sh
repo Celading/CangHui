@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The Cangjie driver links with `-syslibroot /` unless SDKROOT names the macOS SDK, which
+# turns every build here into "library not found for -lc++". The gate must not depend on the
+# caller's shell, so derive it the same way scripts/ci.sh does.
+if [[ "$(uname -s)" == "Darwin" && -z "${SDKROOT:-}" ]]; then
+  export SDKROOT="$(xcrun --show-sdk-path)"
+fi
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_ROOT="${1:-$(mktemp -d "${TMPDIR:-/tmp}/canghui-privileged-gate.XXXXXX")}"
 CUIC_RELEASE="${WORK_ROOT}/cuic-release"
