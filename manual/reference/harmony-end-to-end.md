@@ -61,7 +61,7 @@ Reconciled `2026-11-12`; every number comes from a file.
 
 | Item | Value | Source |
 |---|---|---|
-| Framework version | `0.18.0` | `CangHui/cjpm.toml:4` |
+| Framework version | `26.0.0` | `CangHui/cjpm.toml:4` |
 | Framework HEAD at reconciliation | `63a04c7` (staging bridge + receipt provenance) | `git -C CangHui rev-parse HEAD` |
 | Provider version | `20260924.1` | `canghui-harmony-provider.env` |
 | Provider HEAD | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |

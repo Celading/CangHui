@@ -72,6 +72,6 @@ python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
 
 ## 版本
 
-当前 `chui` 版本线：`0.18.0`，配套源码 CLI 为 `cuic 0.7.0`（见 [CHANGELOG](CHANGELOG.md)）。
+当前 `chui` 版本线：`26.0.0`（SDK 26 preview，见 [版本政策](reference/version-policy.zh-CN.md)），配套源码 CLI 为 `cuic 0.7.0`（见 [CHANGELOG](CHANGELOG.md)）。
 
 - [Public API consumption boundaries](reference/public-api-contracts.md) — facade types and external consumer verification.

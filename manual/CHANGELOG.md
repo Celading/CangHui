@@ -2,6 +2,18 @@
 
 本 changelog 只记录开发者可观察的公开变化。
 
+## 26.0.0 (2026-11-18) — SDK 26 preview 版本线
+
+- 版本线改为 **CangHui SDK 26 preview**：`cjpm.toml` 与全部镜像记为 `26.0.0`。
+  不写成 `26.0.0-preview` 是实测约束——`cjpm check` 拒绝 semver 预发布串
+  （`the 'version' field ... is wrong, the example is '1.0.0'`）。
+- 阶段、通道与时间戳改由 `version-channel.toml` 声明、`scripts/version-channel.py` 合成：
+  `26.0.0-preview.static.<YYMMDDhhmmss>`（冻结交付）与 `26.0.0-preview.nightly.<YYMMDDhhmmss>`
+  （每次构建）。
+- `manual/reference/version-policy{,.zh-CN}.md` 改写为 ADR：记录 owner 2026-11-18 决定、
+  工具链约束、通道规则、版本镜像清单与不升级理由模板。
+- 无公开 API、ABI 或行为变更；本节只改版本口径。
+
 ## Unreleased — Frameless launcher composition
 
 - `TextField.plain()` 保留文本、选择、光标、输入法和语义，只省略内建输入框表面；

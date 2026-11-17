@@ -83,7 +83,7 @@ func sourceSdkComparisonNeverInfersCommitOrderOrRuntimeCompatibility(): Unit {
     let current = SourceSdkInspection(sourceSdkFields(manifest, commit, "0.6.0", "macos-arm64"), "ledger-a")
     let candidateFields = sourceSdkFields(manifest, "unpaired", "0.6.0", "macos-arm64", paired: false)
     candidateFields["sourceCommit"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    candidateFields["frameworkVersion"] = "0.18.0"
+    candidateFields["frameworkVersion"] = "26.0.0"
     let comparison = sourceSdkComparisonJson(current, SourceSdkInspection(candidateFields, "ledger-b"))
     @Expect(comparison.contains("different-commit-order-unknown"))
     @Expect(comparison.contains("\"frameworkVersionRelation\":\"higher\""))

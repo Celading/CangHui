@@ -58,7 +58,7 @@ HarmonyXComponentScene3DHost.refresh()
 
 | 项 | 值 | 来源 |
 |---|---|---|
-| 母框架版本 | `0.18.0` | `CangHui/cjpm.toml:4` |
+| 母框架版本 | `26.0.0` | `CangHui/cjpm.toml:4` |
 | 母框架 HEAD（对账时） | `63a04c7`（staging 桥接 + 回执溯源） | `git -C CangHui rev-parse HEAD` |
 | provider 版本 | `20260924.1` | `canghui-harmony-provider.env` |
 | provider HEAD（对账时） | `420b9e61fddd0f0e131ef1c32109c35d3d0e9dbd` | `git -C HarmonyHap/CangHUI rev-parse HEAD` |

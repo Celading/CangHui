@@ -107,6 +107,10 @@ bash scripts/test-ci-remote-mutation.sh
 echo "==> version mirrors"
 python3 scripts/test-version-mirrors.py
 
+echo "==> version channel declaration"
+python3 scripts/version-channel.py --check
+python3 scripts/test-version-channel.py
+
 echo "==> public-surface leak patterns"
 python3 scripts/test-public-surface-audit.py
 

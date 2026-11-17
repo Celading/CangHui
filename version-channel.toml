@@ -1,0 +1,13 @@
+# CangHui release channel declaration.
+#
+# The package version in cjpm.toml is only the bare line version (26.0.0): cjpm rejects a
+# semver pre-release string there. Stage, channel and the timestamped detail live here and
+# are composed into the release version by scripts/version-channel.py.
+#
+# Policy: manual/reference/version-policy.md
+
+[release]
+line = "26"          # version line; must match the major of cjpm.toml [package].version
+stage = "preview"    # preview | stable
+channel = "static"   # static (frozen handoff) | nightly (per-build)
+stamp = ""           # YYMMDDhhmmss of the freeze; empty means "no release cut declared"

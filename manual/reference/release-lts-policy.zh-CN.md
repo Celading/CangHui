@@ -5,11 +5,14 @@ owner 决定的部分保持在 `owner-required` 状态。
 
 ## 发布范围
 
-- 框架包 `chui`（当前 `0.18.0`，`static` 输出）、SDL 运行时副本、`cuic` 工具链、源码 SDK
-  与各平台原生产物各自独立版本；版本镜面由 `scripts/test-version-mirrors.py` 校验。
-- 发布列车与升级条件见 `version-policy.zh-CN.md`：`0.18.x` 维护、`0.19.0-alpha` 预发布、
-  `rc` 与 `1.0.0` 门。
-- 本页不预设下一次发布号；`1.0.0` 需要 owner 单独批准。
+- 框架包 `chui`（当前 `26.0.0`，SDK 26 preview 线；发布件分 `static` / `nightly` 两通道）、
+  SDL 运行时副本、`cuic` 工具链、源码 SDK 与各平台原生产物各自独立版本；
+  版本镜面由 `scripts/test-version-mirrors.py` 校验，通道声明由
+  `scripts/version-channel.py --check` 校验。
+- 发布列车与升级条件见 `version-policy.zh-CN.md`：`26.0.0-preview` 为当前预发布线，
+  `26.0.0` 稳定版冻结 public/v0 协议/原生 ABI，`26.x` 只做兼容修复；合成版本形如
+  `26.0.0-preview.static.261118022222`。
+- 本页不预设下一次发布号；进入稳定版需要 owner 单独批准。
 
 ### 本次发布的支持范围（2026-11-17 由 owner 决定）
 
@@ -65,6 +68,16 @@ owner 决定的部分保持在 `owner-required` 状态。
 
 以上结论记录于 owner 2026-11-17 的会话指令；`0.18.0` 本身不升级为 LTS，LTS 声明只随
 `1.0.0` 发布生效。
+
+### 2026-11-18 版本线变更（owner 决定）
+
+owner 于 2026-11-18 把版本线定为 **CangHui SDK 26 preview**，细版本号按时间戳
+（如 `261118022222`），发布区分 `static` / `nightly`。因此：
+
+- 上表里的"首次 LTS 版本号"改挂到本线第一个稳定版 **`26.0.0`**；`1.0.0` 不再使用。
+  支持年限、维护 owner、补丁窗口与冻结范围四项内容不变。
+- `0.18.0` 的历史事实保留（聚合 tag `v0.18.0-aggregate.1/2/3` 在远端），但不再是本地版本线。
+- 本轮只改口径：没有发布、没有 tag、没有签名；版本线变更本身不等于 LTS 声明。
 
 `scripts/release-gate.py` 在缺少 owner 签核回执（含 `owner-approval: granted` 与 `revision:`）
 时返回 `owner-required`，不会把"检查通过"说成"可以发布"。
