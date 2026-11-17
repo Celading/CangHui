@@ -27,6 +27,18 @@
   **参考发布线**，状态记为 `version: 3.2.2 (reference line, not binary-verified)`；
   二进制身份以 SHA-256 表为准。
 
+## patch 与后处理
+
+- 上游源码补丁：**无**。本仓库没有对 SDL3 / SDL3_ttf / SDL_image 应用任何源码 patch，
+  也没有本地 fork 的 C 改动；`sdl/` 只是 Cangjie FFI 包装，属 CangHui 自有代码。
+- 二进制后处理（仅 macOS 本地副本，不入库）：`scripts/bootstrap-macos.sh` 复制 Homebrew
+  产物后执行 `install_name_tool -id <仓库内绝对路径>`、把 `libSDL3_ttf` 的依赖改为
+  `@loader_path/libSDL3.dylib`，再 ad-hoc `codesign`。这是确定加载路径的打包步骤，
+  不是功能补丁，也不改变版本标记（`SDL_GetVersion()` 仍报 `3.4.12`）。
+- 重建能力：macOS 用 bootstrap 从 Homebrew 取对应版本（当前 Homebrew 已是 `3.4.16`，
+  属已知漂移，见上）；Windows DLL **没有**留存的构建命令，只记录了可读出的工具链痕迹，
+  因此记 `recipe: not-retained`，不称可复现构建。
+
 ## SDL3_image（可选解码 provider）
 
 - 上游仓库: <https://github.com/libsdl-org/SDL_image.git>

@@ -51,3 +51,11 @@ NSIS components have their own license terms and are not relicensed under CangHu
 SDL3 and SDL3_ttf use the Zlib license. HarmonyOS Sans and the optional
 Material, Ant Design, and Arco symbol providers retain the licenses and source
 notices stored beside their respective assets or packages.
+
+SDL_image is **not** distributed with this source tree: JPEG/WebP decoding is a
+runtime-optional provider loaded by name (`CANGHUI_SDL3_IMAGE`,
+`libSDL3_image.dylib`, or a Homebrew prefix), and the framework reports
+`image-decoder-unavailable` when no provider is present. SDL_image is Zlib
+licensed; a distributor that ships SDL_image or a codec backend (for example
+libjpeg-turbo or libwebp) must carry that component's own license and notice
+texts, which are not covered by this repository's notices.
