@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 SCHEMA = "canghui.ci-receipt.v0"
 TEST_TOTAL_RE = re.compile(r"Summary: TOTAL: (\d+)")
@@ -73,6 +74,32 @@ def git_state(root: pathlib.Path) -> dict:
         "branch": branch or "unknown",
         "dirty": bool(dirty_paths),
         "dirtyPaths": dirty_paths,
+    }
+
+
+def release_declaration(root: pathlib.Path) -> dict:
+    """What version the tree says it is, including the static/nightly channel."""
+    path = root / "version-channel.toml"
+    if not path.is_file():
+        return {"error": "version-channel.toml is missing"}
+    try:
+        release = tomllib.loads(path.read_text()).get("release", {})
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return {"error": f"version-channel.toml unreadable: {type(exc).__name__}"}
+    try:
+        package = tomllib.loads((root / "cjpm.toml").read_text()).get("package", {}).get("version")
+    except (OSError, tomllib.TOMLDecodeError):
+        package = None
+    stamp = release.get("stamp", "")
+    composed = (f"{package}-{release.get('stage')}.{release.get('channel')}.{stamp}"
+                if stamp else "not-cut: no stamp declared")
+    return {
+        "packageVersion": package,
+        "line": release.get("line"),
+        "stage": release.get("stage"),
+        "channel": release.get("channel"),
+        "stamp": stamp,
+        "composed": composed,
     }
 
 
@@ -219,6 +246,7 @@ def build_receipt(root: pathlib.Path, steps_file: pathlib.Path | None, test_spec
             "sdkRoot": os.environ.get("SDKROOT", "not-set"),
             "sdlRuntime": sdl_runtime(root),
         },
+        "versionChannel": release_declaration(root),
         "steps": steps,
         "tests": tests,
         "artifacts": artifact_list,

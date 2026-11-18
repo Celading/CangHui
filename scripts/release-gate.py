@@ -43,6 +43,12 @@ def fast_checks() -> list[dict]:
             "command": ["python3", "scripts/test-version-mirrors.py"],
         },
         {
+            # The stage/channel/stamp declaration is version data too: if it stops composing
+            # or drifts from cjpm.toml, a release candidate has no valid version string.
+            "name": "version-channel",
+            "command": ["python3", "scripts/version-channel.py", "--check"],
+        },
+        {
             "name": "license-safety",
             "command": ["python3", "scripts/audit-license-safety.py"],
         },

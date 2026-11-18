@@ -65,6 +65,21 @@ python3 scripts/version-channel.py --check                   # 树的门禁
 
 两个通道过同一套版本镜像审计、许可审计与原生来源校验。通道不是跳门禁的许可。
 
+### 两套 channel 词表
+
+`static`/`nightly` 描述的是**交付件**通道；它**不是**源码 SDK 的 feed 通道。后者在
+`tools/cuic` 里已经存在：源码 SDK 索引对每条记录校验 `channel` 为 `stable` 或 `preview`
+（`source_sdk_index.cj`），由 `cuic source-sdk update --channel` 选择。
+
+| 词表 | 取值 | 声明位置 | 决定什么 |
+| --- | --- | --- | --- |
+| 交付件通道 | `static`、`nightly` | `version-channel.toml` | 同一版本线里产品钉哪一次构建 |
+| SDK feed 通道 | `stable`、`preview` | 源码 SDK 索引记录、`--channel` | `cuic` 为某个 target 提供哪个候选 |
+
+当前阶段是 `preview`，所以本线在源码 SDK 索引里属于 `preview` feed；`static` 交付件在
+升稳定前也可以留在 `preview` feed。两套词表不要为了"看起来一致"而合并——它们回答的是
+两个不同问题。
+
 ## 兼容线
 
 | 线 | 含义 | 允许变化 |

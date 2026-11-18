@@ -2,6 +2,18 @@
 
 本 changelog 只记录开发者可观察的公开变化。
 
+## Unreleased — CI 证据与两条道
+
+- 新增 `scripts/ci-receipt.py`：每次 CI 产出机器可读回执（工具链、base revision、逐步退出码与
+  耗时、测试总数、产物 SHA-256、跳过原因、版本通道）。hosted 两个作业以
+  `if-no-files-found: error` 上传回执，绿作业没有证据就是红的。
+- 新增 `scripts/ci-audit.sh`（fork-safe 快速道）与 `scripts/test-ci-parity.py`：两条道的检查
+  不能静默漂移，只为工具链/产物依赖的检查逐条登记 local-only 理由。
+- `ci.sh` 自备 `SDKROOT`、开跑删除旧回执、只有走完最后一步才写回执；所有编译 `-j 1`，
+  规避 cjc 依赖导出死锁（`DumpDepPackage` 管道阻塞）。
+- `tools/cuic/scripts/test-cli.sh` 改为临时 root 自备 CLI，不再依赖仓库根 `bin/cuic`。
+- 新增 `manual/reference/ci-evidence{,.zh-CN}.md`。
+
 ## 26.0.0 (2026-11-18) — SDK 26 preview 版本线
 
 - 版本线改为 **CangHui SDK 26 preview**：`cjpm.toml` 与全部镜像记为 `26.0.0`。

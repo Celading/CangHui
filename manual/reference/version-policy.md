@@ -70,6 +70,21 @@ python3 scripts/version-channel.py --check                   # gates the tree
 Both channels pass the same version-mirror audit, licence audit and native-provenance
 check. A channel is not permission to skip a gate.
 
+### Two channel vocabularies
+
+`static`/`nightly` describe the handoff artifact. They are **not** the source-SDK feed channel,
+which already exists in `tools/cuic`: the source-SDK index validates a per-entry `channel` of
+`stable` or `preview` (`source_sdk_index.cj`) and `cuic source-sdk update --channel` selects it.
+
+| Vocabulary | Values | Declared in | Decides |
+| --- | --- | --- | --- |
+| artifact channel | `static`, `nightly` | `version-channel.toml` | which build of the same version line a product pins |
+| SDK feed channel | `stable`, `preview` | source-SDK index rows, `--channel` | which index candidate `cuic` offers for a target |
+
+The current stage is `preview`, so entries for this line belong to the `preview` feed; a
+`static` artifact may sit on the `preview` feed until the line goes stable. Do not rename
+either vocabulary to make them look alike — they answer different questions.
+
 ## Compatibility lines
 
 | Line | Meaning | What may change |

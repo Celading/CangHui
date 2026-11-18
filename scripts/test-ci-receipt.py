@@ -136,12 +136,14 @@ class Receipt(unittest.TestCase):
             self.assertEqual(code, 0)
             receipt = json.loads(out.read_text())
             for key in ("schema", "generatedAt", "result", "host", "git", "toolchain",
-                        "steps", "tests", "artifacts", "skipped", "notes"):
+                        "versionChannel", "steps", "tests", "artifacts", "skipped", "notes"):
                 self.assertIn(key, receipt)
             self.assertEqual(receipt["schema"], "canghui.ci-receipt.v0")
             self.assertEqual(receipt["skipped"], [{"name": "harmony", "reason": "no device"}])
             self.assertEqual(receipt["tests"][0]["total"], 1310)
             self.assertEqual(receipt["notes"], ["fixture"])
+            self.assertEqual(receipt["versionChannel"].get("error"),
+                             "version-channel.toml is missing")
 
     def test_fail_on_failure_flag_returns_one(self):
         with tempfile.TemporaryDirectory() as scratch:
