@@ -16,6 +16,9 @@ public class PageTransitionLayout <: Widget {
     private let animation: AnimationSpec
     private let animator: Animator
     private var frame = Rect.zero()
+    // When set, an external coordinator owns the progress (a gesture or a timed
+    // navigation) and the internal animator is bypassed.
+    private var externalProgress: ?Float32 = None
 
     public init(
         showSecond!: Bool,
@@ -53,9 +56,17 @@ public class PageTransitionLayout <: Widget {
         second.layout(ctx, rect)
     }
 
+    /** Drives the transition from outside; `None` returns control to the animator. */
+    public func setExternalProgress(value: ?Float32): Unit {
+        externalProgress = value
+    }
+
     public func draw(ctx: UiContext): Unit {
-        let progress = clampF32(animator.animate(ctx, target: if (showSecond) { 1.0 } else { 0.0 },
-            spec: animation), 0.0, 1.0)
+        let progress = match (externalProgress) {
+            case Some(value) => clampF32(value, 0.0, 1.0)
+            case None => clampF32(animator.animate(ctx,
+                target: if (showSecond) { 1.0 } else { 0.0 }, spec: animation), 0.0, 1.0)
+        }
         let firstWidth = frame.w * (1.0 - progress)
         if (firstWidth > 0.5) {
             ctx.renderer.pushClip(Rect(frame.x, frame.y, firstWidth, frame.h))
