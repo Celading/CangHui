@@ -1,6 +1,7 @@
 package chui.system
 
 import std.collection.ArrayList
+import chui.core.{NavigationCapability, NavigationRequest, RouteLocation}
 
 /** Stable public protocol for CangHui system-level application integration. */
 public let CANGHUI_APPLICATION_SHELL_PROTOCOL = "canghui.application-shell.v0"
@@ -361,6 +362,15 @@ public interface SystemShellProvider {
     func writeSetting(key: String, value: AppSettingValue): SystemShellResult
 }
 
+/**
+ * Optional provider surface for Back. A provider that does not implement it still compiles
+ * unchanged; the shell then reports `NavigationCapability.Unsupported` instead of assuming
+ * a gesture works.
+ */
+public interface SystemShellNavigationProvider {
+    func navigationCapability(): NavigationCapability
+}
+
 /** Deterministic provider used by kMode, headless tests and unsupported hosts. */
 public class HeadlessSystemShellProvider <: SystemShellProvider & SystemShellBadgeProvider & SystemShellDockMenuProvider {
     private let registeredActions = ArrayList<AppAction>()
@@ -497,6 +507,7 @@ public class ApplicationShell {
     private let runtime: ApplicationShellRuntime
     private let actionRegistry = AppActionRegistry()
     private let registeredDeepLinks = ArrayList<AppDeepLinkRoute>()
+    private let registeredNavigationLinks = ArrayList<NavigationRequest>()
 
     public init(manifest: ApplicationManifest, provider!: SystemShellProvider = HeadlessSystemShellProvider()) {
         let errors = validateApplicationManifest(manifest)
@@ -519,7 +530,7 @@ public class ApplicationShell {
     /** Terminal and idempotent; disconnect native targets before SDL shutdown. */
     public func detach(): Unit {
         try { runtime.detach() }
-        finally { actionRegistry.clear(); registeredDeepLinks.clear() }
+        finally { actionRegistry.clear(); registeredDeepLinks.clear(); registeredNavigationLinks.clear() }
     }
 
     /** Terminal state of this instance, including detach before attachment. */
@@ -702,6 +713,52 @@ public class ApplicationShell {
         }
         SystemShellResult(SystemShellResultStatus.Failed,
             message: "unknown application deep link: " + uri)
+    }
+
+    /**
+     * Registers an exact URI that targets a route instead of an action.
+     *
+     * Matching stays exact: no prefix, wildcard or implicit construction. Existing action
+     * deep links keep their behaviour and priority in `handleDeepLink`, so an application
+     * can migrate one URI at a time.
+     */
+    public func registerNavigationLink(link: NavigationRequest): SystemShellResult {
+        if (isClosed()) { return closedResult() }
+        validateAppDeepLinkUri(link.uri)
+        if (link.location.id.isEmpty()) {
+            return SystemShellResult(SystemShellResultStatus.Failed,
+                message: "navigation link requires a route id")
+        }
+        for (existing in registeredNavigationLinks) {
+            if (existing.uri == link.uri) {
+                return SystemShellResult(SystemShellResultStatus.Failed,
+                    message: "duplicate navigation link: " + link.uri)
+            }
+        }
+        registeredNavigationLinks.add(link)
+        SystemShellResult(SystemShellResultStatus.Applied,
+            message: "navigation link registered")
+    }
+
+    /** Exact-URI route resolution; `None` means the URI is not a registered route. */
+    public func resolveDeepLink(uri: String): ?NavigationRequest {
+        if (isClosed()) { return None }
+        for (link in registeredNavigationLinks) {
+            if (link.uri == uri) { return Some(link) }
+        }
+        None
+    }
+
+    /**
+     * The Back capability this provider declares. Providers stay source-compatible: only a
+     * provider that implements `SystemShellNavigationProvider` is asked; every older one
+     * reports `Unsupported` instead of failing to compile.
+     */
+    public func navigationCapability(): NavigationCapability {
+        if (let Some(nav) <- (provider as SystemShellNavigationProvider)) {
+            return nav.navigationCapability()
+        }
+        NavigationCapability.Unsupported
     }
 
     private func containsDeepLink(uri: String): Bool {
