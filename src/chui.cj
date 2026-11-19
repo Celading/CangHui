@@ -656,6 +656,15 @@ public import chui.core.BACK_PRIORITY_PAGE
 public import chui.core.BACK_PRIORITY_CHILD_NAVIGATOR
 public import chui.core.BACK_PRIORITY_PARENT_NAVIGATOR
 public import chui.core.BACK_PRIORITY_ROOT
+public import chui.core.RouteParameter
+public import chui.core.RouteLocation
+public import chui.core.RoutePresentation
+public import chui.core.RoutePhase
+public import chui.core.RouteScope
+public import chui.core.RouteEntry
+public import chui.core.RouteNode
+public import chui.core.NavigationResult
+public import chui.core.ApplicationNavigator
 public import chui.media.ExternalFrameSnapshot
 public import chui.media.ExternalFramePlane
 public import chui.graphics.CANGHUI_GRAPHICS_PROTOCOL
