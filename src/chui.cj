@@ -639,7 +639,7 @@ public import chui.probe.renderProbeEndpointList
 public import chui.probe.runProbeEndpoint
 public import chui.media.CanvasWidget
 public import chui.core.MotionValue
-// Navigation and back arbitration (ISSUE-20261119-CK-CANGHUI-NAVIGATION-BACK-001, S1).
+// Page navigation and back arbitration.
 public import chui.core.InteractionKind
 public import chui.core.InteractionOrigin
 public import chui.core.InteractionPhase
@@ -669,6 +669,9 @@ public import chui.core.NavigationTransitionCoordinator
 public import chui.core.EdgeBackUpdate
 public import chui.core.EdgeBackRecognizer
 public import chui.core.NavigationSlideLayout
+public import chui.core.NavigationLinkMode
+public import chui.core.NavigationRequest
+public import chui.core.NavigationCapability
 public import chui.core.ApplicationNavigator
 public import chui.media.ExternalFrameSnapshot
 public import chui.media.ExternalFramePlane

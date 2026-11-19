@@ -549,6 +549,15 @@ public class ApplicationNavigator {
         }
     }
 
+    /** Applies one validated deep-link request in its declared mode. */
+    public func apply(request: NavigationRequest): NavigationResult {
+        match (request.mode) {
+            case NavigationLinkMode.Push => push(request.location)
+            case NavigationLinkMode.Replace => replace(request.location)
+            case NavigationLinkMode.Reset => reset(request.location)
+        }
+    }
+
     /**
      * Back handler for `ApplicationBackController`.
      *
