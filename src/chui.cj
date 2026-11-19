@@ -260,6 +260,7 @@ public import chui.core.Motion
 public import chui.core.MotionLevel
 public import chui.core.Observable
 public import chui.core.Overlay
+public import chui.core.OverlayBackHandler
 public import chui.core.Panel
 public import chui.core.ProbeNode
 public import chui.core.ProbeProperty
@@ -638,6 +639,23 @@ public import chui.probe.renderProbeEndpointList
 public import chui.probe.runProbeEndpoint
 public import chui.media.CanvasWidget
 public import chui.core.MotionValue
+// Navigation and back arbitration (ISSUE-20261119-CK-CANGHUI-NAVIGATION-BACK-001, S1).
+public import chui.core.InteractionKind
+public import chui.core.InteractionOrigin
+public import chui.core.InteractionPhase
+public import chui.core.InteractionIntent
+public import chui.core.BackInputPolicy
+public import chui.core.BackDisposition
+public import chui.core.BackHandler
+public import chui.core.BackTransaction
+public import chui.core.ApplicationBackController
+public import chui.core.CallbackBackHandler
+public import chui.core.BACK_PRIORITY_OVERLAY
+public import chui.core.BACK_PRIORITY_EDITING
+public import chui.core.BACK_PRIORITY_PAGE
+public import chui.core.BACK_PRIORITY_CHILD_NAVIGATOR
+public import chui.core.BACK_PRIORITY_PARENT_NAVIGATOR
+public import chui.core.BACK_PRIORITY_ROOT
 public import chui.media.ExternalFrameSnapshot
 public import chui.media.ExternalFramePlane
 public import chui.graphics.CANGHUI_GRAPHICS_PROTOCOL

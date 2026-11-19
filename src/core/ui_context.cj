@@ -815,6 +815,32 @@ public class UiContext {
     }
 
     /**
+     * Offers Back to the open overlays, top-most first; returns whether one consumed it.
+     * A layer without a Back handler lets the intent fall to the layer beneath, which is
+     * what keeps a non-modal popup from swallowing the page's Back action.
+     */
+    public func dispatchOverlayBack(): Bool {
+        let snapshot = overlays.toArray()
+        var i = snapshot.size - 1
+        while (i >= 0) {
+            let overlay = snapshot[i]
+            if (isRegistered(overlay) && overlay.handlesBack() && overlay.dispatchBack(this)) {
+                return true
+            }
+            i -= 1
+        }
+        false
+    }
+
+    /** Whether any open overlay claims Back. */
+    public func hasBackOverlay(): Bool {
+        for (overlay in overlays) {
+            if (overlay.handlesBack()) { return true }
+        }
+        false
+    }
+
+    /**
      * Cancels a window's primary pointer transaction without activating or dropping.
      * Notify every registered overlay and the tree before disposing owner state.
      * Unlike ordinary input, an overlay cannot swallow lifecycle cancellation.
