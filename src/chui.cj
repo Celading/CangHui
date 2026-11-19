@@ -664,6 +664,11 @@ public import chui.core.RouteScope
 public import chui.core.RouteEntry
 public import chui.core.RouteNode
 public import chui.core.NavigationResult
+public import chui.core.TransitionPhase
+public import chui.core.NavigationTransitionCoordinator
+public import chui.core.EdgeBackUpdate
+public import chui.core.EdgeBackRecognizer
+public import chui.core.NavigationSlideLayout
 public import chui.core.ApplicationNavigator
 public import chui.media.ExternalFrameSnapshot
 public import chui.media.ExternalFramePlane
