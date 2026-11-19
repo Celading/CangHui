@@ -37,16 +37,37 @@ if (!appLifecycleTransitionAllowed(currentState, state)) { return false }
 cjpm test    -> 1310/1310（新增 4 例：正常前后台、Suspended 非法边、Terminating 终态、epoch 单调/幂等）
 ```
 
-## 设备矩阵真值（本轮）
+## 设备矩阵真值（2026-11-17，历史）
 
-- 本机 `devicectl` 可见 `iPad Pro (11-inch) (iPad8,3)`，但状态为 `unavailable`。
-- 因此**本轮没有新增 iOS/iPadOS 真机运行、截图或安装证据**；不把模拟器、代码路径或历史记录
-  当作本轮设备验收。
+- 当时 `devicectl` 可见 `iPad Pro (11-inch) (iPad8,3)`，状态为 `unavailable`。
+- 因此那一轮没有新增 iOS/iPadOS 真机运行、截图或安装证据；模拟器、代码路径或历史记录
+  都不当作设备验收。
 - iPhone/iPad 参考矩阵沿用既有交付线记录（`fa90b28` 设备分类与断点、`93ef7a5` iPad 场景壳）。
+
+## 2026-11-19 真机证据（iPad Pro 11-inch）
+
+| 项 | 值 |
+| --- | --- |
+| 设备 | `iPad Pro (11-inch)` / `iPad8,3` / `CinPadA12X` |
+| 系统 | iPadOS 26.2 |
+| CangHui revision | `d408746999db6b4ceaa53f8498c66a100b6eef61` |
+| 工具链 | Cangjie iOS SDK `1.3.0-alpha-ios`，Xcode 16.4 |
+| 安装/启动 | 开发签名的 product 样例与 surface probe 均安装并启动成功 |
+| product | `passed=1`：`frames=1 renders=4 commands=17 actions=2 ime=1 accessibility=4 text_ok=1 text_layout=1`，`device=ipad-large`、`breakpoint=expanded`、`bounds=1194x834` |
+| probe | `negative/input/profile/surface` 全通过：`attaches=2 resizes=2 detaches=1`、`generation=2`、`frames=55 touches=1 pointers=1 traits=4`、Metal drawable ready |
+| 产物 | `asset/framework` 均为该 revision 构建；日志不含身份/UDID/profile 路径 |
+
+复现入口：`scripts/verify-ios-static-package.sh product-device <dir>` 与
+`scripts/verify-ios-static-package.sh device <dir>`（需 `CANGJIE_IOS_HOME`、设备名、
+bundle id、开发签名身份与有效 profile）。原始日志与回执保存在项目集内部证据区，不入成员仓。
 
 ## 仍然开放
 
-- 真机安装与画面证据：需要设备可用后重跑，并记录设备型号、系统版本与 CangHui revision。
-- 真机键盘/IME 与无障碍（VoiceOver）复验：本轮只到宿主入口与框架测试，没有读屏实机结论。
-- `SDL_EnterAppMainCallbacks` 的完整 iOS 宿主入口集成仍属独立工作，未在本包并入。
-- 平台支持声明：在设备矩阵补齐前，iOS/iPadOS 只能表述为"源码与单测就绪，设备待验"。
+- **iPhone 与 iPad mini 未验证**：声明的矩阵里只有 iPad Pro 11-inch 有真机结果；
+  其它尺寸继续保持未验证，不写成支持。
+- 真机后台/前台迁移：本轮回放的是 surface 与输入路径；生命周期按钮回放仍以单测为准。
+- 真机读屏（VoiceOver）人工验收：未做。
+- `SDL_EnterAppMainCallbacks` 的完整 iOS 宿主入口集成仍属独立工作。
+- 发布签名、商店分发：未做；本轮是开发签名，不等于发布能力。
+- 平台支持声明：iOS/iPadOS 目前只能表述为"iPad Pro 11-inch 真机 product+probe 通过；
+  iPhone/iPad mini 未验证；发布仍排除"。

@@ -14,17 +14,22 @@ owner 决定的部分保持在 `owner-required` 状态。
   `26.0.0-preview.static.261118022222`。
 - 本页不预设下一次发布号；进入稳定版需要 owner 单独批准。
 
-### 本次发布的支持范围（2026-11-17 由 owner 决定）
+### 本次发布的支持范围（2026-11-17 由 owner 决定，2026-11-19 补 iOS 真机）
 
 - 证明支持：`macos`（arm64，本机 CI 端到端 + 单元测试，见 `release-gate` 报告）。
-- 明确排除，不作任何支持声明：`linux`、`windows`、`harmony`、`ios`、`android`
-  （本轮没有对应设备/运行器证据；iOS 真机在 `devicectl` 中 `unavailable`）。
+- 证明支持（限定设备）：`ios` —— **仅 iPad Pro 11-inch（`iPad8,3`，iPadOS 26.2）**，
+  2026-11-19 在 revision `d408746` 上完成开发签名的 product 样例与 native-surface probe
+  安装、启动与交互回放（`attaches=2 resizes=2 detaches=1 generation=2 frames=55`）。
+  iPhone 与 iPad mini **未验证**，不作支持声明。
+- 明确排除，不作任何支持声明：`linux`、`windows`、`harmony`、`android`
+  （本轮没有对应设备/运行器证据）。
 - 排除不等于能力判定：这些平台的源码路径仍在，接入证据后按同一门禁重新纳入。
 
 ## 支持政策
 
 - 每个已发布 minor 默认支持"当前 minor + 上一个 minor"；`0.18.x` 之外的支持窗口由 owner 决定。
-- 支持范围只覆盖有真实平台证据的行；没有设备证据的平台表述为"源码与单测就绪，设备待验"。
+- 支持范围只覆盖有真实平台证据的行；`ios` 的行只覆盖上述设备与系统版本，
+  其它 iOS 设备仍表述为"源码与单测就绪，设备待验"。
 - 不承诺未在 `platform-matrix` 门中列出的平台。
 
 ## 维护 owner
