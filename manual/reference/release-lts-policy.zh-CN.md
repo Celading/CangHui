@@ -20,7 +20,8 @@ owner 决定的部分保持在 `owner-required` 状态。
 - 证明支持（限定设备）：`ios` —— **仅 iPad Pro 11-inch（`iPad8,3`，iPadOS 26.2）**，
   2026-11-19 在 revision `d408746` 上完成开发签名的 product 样例与 native-surface probe
   安装、启动与交互回放（`attaches=2 resizes=2 detaches=1 generation=2 frames=55`）。
-  iPhone 与 iPad mini **未验证**，不作支持声明。
+  iPhone 与 iPad mini 同属 compact 类（owner 2026-11-19 判定），两者本轮均无设备结果，
+  按"compact 行未验证"处理，不作支持声明。
 - 明确排除，不作任何支持声明：`linux`、`windows`、`harmony`、`android`
   （本轮没有对应设备/运行器证据）。
 - 排除不等于能力判定：这些平台的源码路径仍在，接入证据后按同一门禁重新纳入。

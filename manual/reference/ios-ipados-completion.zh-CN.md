@@ -63,7 +63,8 @@ bundle id、开发签名身份与有效 profile）。原始日志与回执保存
 
 ## 仍然开放
 
-- **iPhone 与 iPad mini 未验证**：声明的矩阵里只有 iPad Pro 11-inch 有真机结果；
+- **iPhone 与 iPad mini 未验证**：owner 2026-11-19 判定两者同属 compact 类、按同一行验证；
+  声明的矩阵里只有 iPad Pro 11-inch 有真机结果，compact 行仍是"设备待验"；
   其它尺寸继续保持未验证，不写成支持。
 - 真机后台/前台迁移：本轮回放的是 surface 与输入路径；生命周期按钮回放仍以单测为准。
 - 真机读屏（VoiceOver）人工验收：未做。
