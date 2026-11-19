@@ -70,19 +70,4 @@ done
 rg -q "int32_t canghui_ios_surface_device_profile\\(" \
     "$PROJECT_ROOT/platform/ios/include/CangHuiNativeSurface.h"
 
-private_home='/''Users/'
-private_helper='_''helper/'
-private_system='Hao''mo'
-private_lane='HQ''/OD'
-private_protocol='Parallel ''Convergence'
-private_pattern="${private_home}|${private_helper}|${private_system}|${private_lane}|${private_protocol}"
-
-if rg -n "$private_pattern" \
-    "$PROJECT_ROOT/platform/ios" \
-    "$PROJECT_ROOT/scripts/verify-ios-native-surface-contract.sh"
-then
-    echo "internal-only wording or paths found in the public iOS surface" >&2
-    exit 1
-fi
-
 echo "CangHui iOS native-surface contract: passed"

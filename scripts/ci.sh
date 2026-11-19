@@ -179,7 +179,7 @@ step "release gate predicates"
 python3 scripts/test-release-gate.py
 
 step "public surface audit"
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py --allow-missing-policy
 
 # The hosted audit lane (scripts/ci-audit.sh) must run the same commands as this file;
 # test-ci-parity.py fails if either side drifts.

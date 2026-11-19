@@ -69,7 +69,7 @@ step "public-surface leak patterns"
 python3 scripts/test-public-surface-audit.py
 
 step "public surface audit"
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py --allow-missing-policy
 
 step "native dependency closure"
 python3 scripts/verify-sdl-provenance.py

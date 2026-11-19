@@ -243,9 +243,9 @@ func windowsCjpmUsesLiteralArgvAndEnvironmentWithoutCmdExpansion(): Unit {
 
 @Test
 func harmonyFontCandidatesPreferInstalledMacFont(): Unit {
-    let candidates = installedHarmonyFontCandidates("macos", "/Users/demo")
-    @Expect(candidates[0], "/Users/demo/Library/Fonts/HarmonyOS_Sans_SC.ttf")
-    @Expect(candidates[1], "/Users/demo/Library/Fonts/HarmonyOS Sans SC.ttf")
+    let candidates = installedHarmonyFontCandidates("macos", "/fixtures/demo")
+    @Expect(candidates[0], "/fixtures/demo/Library/Fonts/HarmonyOS_Sans_SC.ttf")
+    @Expect(candidates[1], "/fixtures/demo/Library/Fonts/HarmonyOS Sans SC.ttf")
 }
 
 @Test
@@ -426,9 +426,9 @@ func dependencyLockPolicyRejectsMissingAndMismatchedGitLocks(): Unit {
 
 @Test
 func cjpmCachePathsExpandHomeForms(): Unit {
-    @Expect(expandHomePath("$" + "{HOME}/cache", "/Users/demo"), "/Users/demo/cache")
-    @Expect(expandHomePath("$HOME/cache", "/Users/demo"), "/Users/demo/cache")
-    @Expect(expandHomePath("~/cache", "/Users/demo"), "/Users/demo/cache")
+    @Expect(expandHomePath("$" + "{HOME}/cache", "/fixtures/demo"), "/fixtures/demo/cache")
+    @Expect(expandHomePath("$HOME/cache", "/fixtures/demo"), "/fixtures/demo/cache")
+    @Expect(expandHomePath("~/cache", "/fixtures/demo"), "/fixtures/demo/cache")
 }
 
 @Test
@@ -438,9 +438,9 @@ func repositoryCacheParserHonorsTheCjpmCacheSection(): Unit {
         "registry = \"https://example.invalid\"\n" +
         "[repository.cache]\n" +
         "path = \"$" + "{HOME}/project-cache\"\n",
-        "/Users/demo"
+        "/fixtures/demo"
     )
-    @Expect(configured, "/Users/demo/project-cache")
+    @Expect(configured, "/fixtures/demo/project-cache")
 }
 
 @Test

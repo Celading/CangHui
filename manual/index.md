@@ -67,8 +67,12 @@ cuic prnt macos . --output artifacts/ui.png
 公开面审计：
 
 ```bash
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py
 ```
+
+链接、版本镜面与技能元数据在任何 checkout 都能检查；主机路径、治理名称与内部单号由
+项目集治理工具检查，缺少该工具时输出 `trace-policy: not-run`，发布门以 `--require-policy`
+把这种缺失判为失败。
 
 ## 版本
 

@@ -59,7 +59,7 @@ def fast_checks() -> list[dict]:
         {
             "name": "public-surface",
             "command": ["python3",
-                        "manual/skills/canghui-full-build/scripts/audit_public_surface.py"],
+                        "scripts/audit-public-surface.py", "--require-policy"],
         },
         {
             "name": "remote-mutation-guard",

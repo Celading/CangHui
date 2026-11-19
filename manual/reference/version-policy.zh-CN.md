@@ -116,7 +116,7 @@ python3 scripts/version-channel.py --check                   # 树的门禁
 - `src/symbol/symbol.cj` — 内置 symbol provider 版本
 
 ```bash
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py
 python3 scripts/test-version-mirrors.py
 python3 scripts/test-version-channel.py
 ```

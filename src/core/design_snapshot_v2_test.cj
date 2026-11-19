@@ -54,7 +54,7 @@ func designSnapshotV2RejectsUnknownNodesAndUnsafeSourcePaths(): Unit {
     ], states: [DesignSnapshotProperty("dialog.open", "false")])
     var pathRejected = false
     try {
-        let _ = DesignSourceBinding("pkg", "Widget", "/Users/private/widget.cj")
+        let _ = DesignSourceBinding("pkg", "Widget", "/fixtures/widget.cj")
     } catch (_: IllegalArgumentException) { pathRejected = true }
     @Expect(pathRejected)
 

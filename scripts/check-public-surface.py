@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Audit CangHui public documentation, skill metadata, links, and version mirrors."""
+"""Public-surface checks that need no governance material.
 
+Links, version mirrors and manual skill frontmatter are product-owned facts, so this check
+runs anywhere the repository is checked out. Trace policy (host paths, governance names,
+internal ids) belongs to the project-set governance layer and is enforced by
+scripts/audit-public-surface.py when that material is available.
+"""
 from __future__ import annotations
 
 import re
@@ -8,22 +13,10 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-
-SKILL_ROOT = Path(__file__).resolve().parent.parent
-MANUAL_SKILLS_ROOT = SKILL_ROOT.parent
-DEFAULT_REPOSITORY_ROOT = SKILL_ROOT.parents[2]
 TEXT_ENCODINGS = ("utf-8", "utf-8-sig")
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-INTERNAL_PATTERNS = (
-    (re.compile(r"/Users/cinyu(?:/|\b)"), "local user path"),
-    (re.compile(r"Cangku.{0,12}_helper", re.IGNORECASE), "internal Cangku helper path"),
-    (re.compile(r"(?:^|[\s`/])Cangku/AGENTS\.md(?:$|[\s`])"), "internal project-set entry"),
-    (re.compile(r"(?:^|[\s`/])CangHui/_helper(?:$|[/\s`])"), "member helper residue"),
-    (re.compile(r"(?:^|[\s`/(])internal-dir/"), "internal directory path reference"),
-    (re.compile(r"\bISSUE-2026\d+"), "internal issue id"),
-    (re.compile(r"\bCK-CANGHUI-\d+"), "internal packet id"),
-)
-PUBLIC_TEXT_SUFFIXES = {".md", ".cj", ".toml", ".json", ".yaml", ".yml", ".sh", ".py"}
+TEXT_SUFFIXES = {".md", ".cj", ".toml", ".json", ".yaml", ".yml", ".sh", ".py"}
+IGNORED_PARTS = {".git", "target", "vendor"}
 
 
 def read_text(path: Path) -> str:
@@ -35,48 +28,16 @@ def read_text(path: Path) -> str:
     raise UnicodeDecodeError("utf-8", b"", 0, 1, f"cannot decode {path}")
 
 
-def repository_root(argv: list[str]) -> Path:
-    if len(argv) > 2:
-        raise ValueError("usage: audit_public_surface.py [repository-root]")
-    root = Path(argv[1]).resolve() if len(argv) == 2 else DEFAULT_REPOSITORY_ROOT
-    if not (root / "cjpm.toml").is_file() or not (root / "manual").is_dir():
-        raise ValueError(f"not a CangHui repository root: {root}")
-    return root
-
-
-def public_text_files(root: Path) -> list[Path]:
-    ignored = {".git", "target", "vendor", "_helper"}
+def text_files(root: Path) -> list[Path]:
     return sorted(
         path for path in root.rglob("*")
-        if path.is_file() and path.suffix.lower() in PUBLIC_TEXT_SUFFIXES
-        and not any(part in ignored for part in path.relative_to(root).parts)
+        if path.is_file() and path.suffix.lower() in TEXT_SUFFIXES
+        and not any(part in IGNORED_PARTS for part in path.relative_to(root).parts)
     )
 
 
 def markdown_files(root: Path) -> list[Path]:
-    return [path for path in public_text_files(root) if path.suffix.lower() == ".md"]
-
-
-def link_target(raw: str) -> str:
-    value = raw.strip()
-    if value.startswith("<") and ">" in value:
-        value = value[1:value.index(">")]
-    elif " \"" in value:
-        value = value.split(" \"", 1)[0]
-    return value
-
-
-def audit_internal_markers(root: Path, errors: list[str]) -> None:
-    audit_script = Path(__file__).resolve()
-    for path in public_text_files(root):
-        if path.resolve() == audit_script:
-            continue
-        text = read_text(path)
-        relative = path.relative_to(root)
-        for pattern, label in INTERNAL_PATTERNS:
-            for match in pattern.finditer(text):
-                line = text.count("\n", 0, match.start()) + 1
-                errors.append(f"{relative}:{line}: public text contains {label}")
+    return [path for path in text_files(root) if path.suffix.lower() == ".md"]
 
 
 def audit_markdown_links(root: Path, errors: list[str]) -> None:
@@ -84,7 +45,11 @@ def audit_markdown_links(root: Path, errors: list[str]) -> None:
         text = read_text(path)
         relative = path.relative_to(root)
         for match in LINK_PATTERN.finditer(text):
-            target = link_target(match.group(1))
+            target = match.group(1).strip()
+            if target.startswith("<") and ">" in target:
+                target = target[1:target.index(">")]
+            elif " \"" in target:
+                target = target.split(" \"", 1)[0]
             if (not target or target.startswith("#") or target.startswith("/") or
                     re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target)):
                 continue
@@ -92,14 +57,13 @@ def audit_markdown_links(root: Path, errors: list[str]) -> None:
             if not local:
                 continue
             resolved = (path.parent / local).resolve()
+            line = text.count("\n", 0, match.start()) + 1
             try:
                 resolved.relative_to(root)
             except ValueError:
-                line = text.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: local link escapes repository: {target}")
                 continue
             if not resolved.exists():
-                line = text.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: missing local link target: {target}")
 
 
@@ -118,42 +82,48 @@ def toml_package_value(path: Path, key: str) -> str:
 
 
 def require_text(path: Path, needle: str, errors: list[str], label: str) -> None:
-    if needle not in read_text(path):
+    if not path.is_file() or needle not in read_text(path):
         errors.append(f"{path.name}: missing {label}: {needle}")
 
 
 def audit_version_and_identity(root: Path, errors: list[str]) -> None:
-    manifest = root / "cjpm.toml"
-    version = toml_package_value(manifest, "version")
-    package = toml_package_value(manifest, "name")
+    try:
+        version = toml_package_value(root / "cjpm.toml", "version")
+        package = toml_package_value(root / "cjpm.toml", "name")
+    except (OSError, ValueError) as error:
+        errors.append(f"cjpm.toml: {error}")
+        return
     if package != "chui":
         errors.append(f"cjpm.toml: root package must be chui, found {package}")
 
     require_text(root / "README.md", f"version-{version}-", errors, "version badge")
     require_text(root / "README.zh-CN.md", f"version-{version}-", errors, "version badge")
     require_text(root / "manual/index.md", f"`{version}`", errors, "manual version")
-    require_text(root / "manual/CHANGELOG.md", f"## {version} ", errors, "current changelog heading")
-    cli_version = toml_package_value(root / "tools/cuic/cjpm.toml", "version")
+    require_text(root / "manual/CHANGELOG.md", f"## {version} ", errors,
+                 "current changelog heading")
+    try:
+        cli_version = toml_package_value(root / "tools/cuic/cjpm.toml", "version")
+    except (OSError, ValueError) as error:
+        errors.append(f"tools/cuic/cjpm.toml: {error}")
+        return
     require_text(root / "tools/cuic/src/main.cj", f'let VERSION = "{cli_version}"',
                  errors, "CLI runtime version")
     require_text(root / "tools/cuic/src/harmony_provider_pack.cj",
-                 f'let HARMONY_FRAMEWORK_VERSION = "{version}"', errors, "provider framework version")
+                 f'let HARMONY_FRAMEWORK_VERSION = "{version}"', errors,
+                 "provider framework version")
     require_text(root / "platform/harmony/provider/canghui-harmony-provider-contract.env",
                  f"frameworkVersion={version}\n", errors, "provider contract version")
 
-    retired_governance_assets = (
-        root / "contracts/canghui-capability-matrix.json",
-        root / "contracts/canghui-arkui-component-matrix.json",
-    )
-    for retired in retired_governance_assets:
+    for retired in (root / "contracts/canghui-capability-matrix.json",
+                    root / "contracts/canghui-arkui-component-matrix.json"):
         if retired.exists():
             errors.append(f"{retired.relative_to(root)}: internal governance matrix must not be public")
     if (root / "docs").exists():
         errors.append("docs/: retired public documentation root must not return; use manual/")
 
-    symbol_source = read_text(root / "src/symbol/symbol.cj")
-    expected_symbol = f'SymbolProviderSource("CangHui", "built-in", "{version}"'
-    if expected_symbol not in symbol_source:
+    symbol = root / "src/symbol/symbol.cj"
+    expected = f'SymbolProviderSource("CangHui", "built-in", "{version}"'
+    if not symbol.is_file() or expected not in read_text(symbol):
         errors.append("src/symbol/symbol.cj: built-in provider version does not match cjpm.toml")
 
     if not (root / "src/chui.cj").is_file() or not (root / "manual/api/chui").is_dir():
@@ -162,8 +132,8 @@ def audit_version_and_identity(root: Path, errors: list[str]) -> None:
         errors.append("manual/api/cui remains as a live public package root")
 
 
-def audit_skills(errors: list[str]) -> None:
-    skill_files = sorted(MANUAL_SKILLS_ROOT.glob("*/SKILL.md"))
+def audit_skills(root: Path, errors: list[str]) -> None:
+    skill_files = sorted((root / "manual/skills").glob("*/SKILL.md"))
     if not skill_files:
         errors.append("manual skills: no SKILL.md files found")
         return
@@ -187,26 +157,24 @@ def audit_skills(errors: list[str]) -> None:
             errors.append(f"{label}: description must state a discriminating use case")
 
 
-def main(argv: list[str]) -> int:
-    try:
-        root = repository_root(argv)
-    except ValueError as error:
-        print(f"error: {error}", file=sys.stderr)
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    root = Path(args[0]).resolve() if args else Path.cwd().resolve()
+    if not (root / "cjpm.toml").is_file() or not (root / "manual").is_dir():
+        print(f"error: not a member repository root: {root}", file=sys.stderr)
         return 2
-
     errors: list[str] = []
-    audit_internal_markers(root, errors)
     audit_markdown_links(root, errors)
     audit_version_and_identity(root, errors)
-    audit_skills(errors)
+    audit_skills(root, errors)
     if errors:
-        print("CangHui public-surface audit failed:", file=sys.stderr)
+        print("public-surface checks failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    print("CangHui public-surface audit passed")
+    print("public-surface checks passed")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    sys.exit(main())

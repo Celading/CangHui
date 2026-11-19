@@ -126,7 +126,7 @@ A version is only correct when every mirror agrees. The public audit checks all 
 - `src/symbol/symbol.cj` — built-in symbol provider version
 
 ```bash
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py
 python3 scripts/test-version-mirrors.py
 python3 scripts/test-version-channel.py
 ```

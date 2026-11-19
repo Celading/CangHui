@@ -8,7 +8,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location(
-    "public_audit", ROOT / "manual/skills/canghui-full-build/scripts/audit_public_surface.py")
+    "public_audit", ROOT / "scripts/check-public-surface.py")
 AUDIT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(AUDIT)
 

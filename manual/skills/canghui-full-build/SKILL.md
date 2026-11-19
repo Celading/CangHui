@@ -59,7 +59,7 @@ python3 scripts/test-ci-loader-env.py
 python3 scripts/test-linux-runtime-audit.py
 python3 scripts/test-linux-runtime-assembly.py
 bash scripts/verify-privileged-release-exclusion.sh
-python3 manual/skills/canghui-full-build/scripts/audit_public_surface.py
+python3 scripts/audit-public-surface.py
 git diff --check
 ```
 
