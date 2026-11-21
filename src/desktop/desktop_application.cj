@@ -655,6 +655,7 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
             ctx.clearTooltip()
             ctx.clearActiveOverlay()
             ctx.clearTextInputAnchor()
+            ctx.clearEditingBackClaim()
             semanticRuntime.beginFrame()
             try {
                 withActiveSemanticRuntime(semanticRuntime, { =>

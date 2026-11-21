@@ -53,6 +53,33 @@ back.dispatchBack(InteractionOrigin.Keyboard, lifecycleEpoch: epoch, surfaceGene
 同优先级按注册顺序；`canHandle` 为假的层直接跳过。根页面默认只返回 `Unhandled`，
 只有 `BackInputPolicy(allowRootClose: true)` 才给出 `RequestClose`。
 
+## 编辑态与输入法
+
+焦点文本控件在绘制那一帧声明自己拥有返回，占的正是 `BACK_PRIORITY_EDITING` 这一格：
+
+```cangjie
+// 在 draw 里，仅当控件可编辑且持有焦点
+ctx.claimEditingBack(id,
+    hasActiveComposition: {=> composition.active},
+    cancel: {=> clearComposition()})
+```
+
+于是"第一次 Back 取消候选、第二次 Back 退页"不是一条要控件记住的规则，而是优先级顺序的
+结果：`cancel` 只清掉 preedit，文档、光标、选区与撤销历史都不动；等 preedit 没了，
+`EditingBackHandler` 的 `canHandle` 变假，同一个 Back 落到页处理器。
+
+三个必须成立的边界：
+
+- **声明每帧重来**。宿主在 `draw` 前调 `ctx.clearEditingBackClaim()`；控件没画、丢了焦点、
+  被换成只读，就等于放弃这一格，不需要任何拆卸钩子，也不会留下陈旧所有者。
+- **预览不提交**。`beginBackPreview` 只开事务，`update(progress)` 不动组合；只有 `Commit`
+  才真的取消 preedit，`Cancel` 让用户正在写的东西原样留着。
+- **迟到事件被拒**。跨 `lifecycleEpoch` / `surfaceGeneration` 的返回得到 `Rejected`，
+  不会清掉新表面上的组合。
+
+`EditingBackHandler` 是这一格的默认实现：`EditingBackHandler(context: {=> Some(ctx)})`，
+按 `BACK_PRIORITY_EDITING` 注册即可。浮层仍在上层——对话框开着时返回先关对话框。
+
 ## 输入来源
 
 | 来源 | 默认 | 进度 |

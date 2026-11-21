@@ -742,6 +742,69 @@ public class UiContext {
         textInputAnchor
     }
 
+    /*
+     * Editing-state Back arbitration.
+     *
+     * A focused editor owns Back before any page does: the first Back reaches the editor's
+     * composition and cancels the preedit, and only a second Back falls through to the route
+     * handler. The editor re-declares its claim every frame it is focused, the same
+     * re-registration contract the overlay stack uses, so a control that loses focus or stops
+     * drawing silently gives the slot up instead of leaving a stale owner behind.
+     */
+    private var editingBackClaim: ?EditingBackClaim = None
+
+    /**
+     * Declares that the focused text control owns Back for this frame.
+     *
+     * `hasActiveComposition` reports whether there is a preedit to cancel, and `cancel`
+     * discards it. Both run only while the claim is current; a control that stops calling
+     * this during a frame stops being the owner.
+     */
+    public func claimEditingBack(owner: String, hasActiveComposition!: () -> Bool,
+        cancel!: () -> Unit): Unit {
+        editingBackClaim = EditingBackClaim(owner, hasActiveComposition, cancel)
+    }
+
+    /** The editing claim registered this frame, if any; diagnostics and tests. */
+    public func editingBackClaimOwner(): ?String {
+        match (editingBackClaim) {
+            case Some(claim) => Some(claim.owner)
+            case None => None
+        }
+    }
+
+    /** Whether the registered editor has a preedit that Back would discard. */
+    public func hasEditingPreedit(): Bool {
+        match (editingBackClaim) {
+            case Some(claim) => claim.hasPreedit()
+            case None => false
+        }
+    }
+
+    /**
+     * Cancels the active composition through the registered claim.
+     *
+     * Returns `false` when no editor claimed Back this frame or the composition is already
+     * settled — the caller then falls through to the next Back owner in priority order,
+     * which is what makes "second Back pops the page" fall out of the ordering rather than a
+     * counter the editor has to keep.
+     */
+    public func cancelEditingComposition(): Bool {
+        match (editingBackClaim) {
+            case Some(claim) =>
+                if (!claim.hasPreedit()) { return false }
+                claim.cancelComposition()
+                requestFrame()
+                true
+            case None => false
+        }
+    }
+
+    /** The shell calls this each frame before the tree re-declares its editing claim. */
+    public func clearEditingBackClaim(): Unit {
+        editingBackClaim = None
+    }
+
     /**
      * Registers an interactive overlay (a dropdown/menu popup, a dialog) for this frame,
      * above those already open. Re-registering under an already-present `owner` replaces

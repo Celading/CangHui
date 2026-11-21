@@ -1436,6 +1436,7 @@ private func renderProbeFrame(session: ComponentProbeSession, renderer: Renderer
     ctx.syncThemeResources()
     renderer.beginScene(session.width, session.height, ctx.theme.bg)
     ctx.clearActiveOverlay()
+    ctx.clearEditingBackClaim()
     widget.draw(ctx)
     ctx.drawInkRipples()
     ctx.drawActiveOverlay()

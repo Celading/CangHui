@@ -1299,6 +1299,7 @@ public class DesktopApp {
         ctx.clearTooltip()
         ctx.clearActiveOverlay()
         ctx.clearTextInputAnchor()
+        ctx.clearEditingBackClaim()
     }
 
     private func closeThemeTransition(): Unit {
