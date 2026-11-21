@@ -649,6 +649,7 @@ public import chui.core.BackDisposition
 public import chui.core.BackHandler
 public import chui.core.BackTransaction
 public import chui.core.ApplicationBackController
+public import chui.core.EditingBackHandler
 public import chui.core.CallbackBackHandler
 public import chui.core.BACK_PRIORITY_OVERLAY
 public import chui.core.BACK_PRIORITY_EDITING

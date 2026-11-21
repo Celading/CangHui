@@ -479,7 +479,10 @@ public class TextArea <: Widget {
 
     public func draw(ctx: UiContext): Unit {
         refreshTypography(ctx)
-        if (isEditable && ctx.hasFocus(id)) { ctx.requestTextInput() }
+        if (isEditable && ctx.hasFocus(id)) {
+            ctx.requestTextInput()
+            claimEditingBackSlot(ctx)
+        }
         let edit = editState()
         edit.normalizeCursor()
         reconcileComposition(ctx)
@@ -743,6 +746,25 @@ public class TextArea <: Widget {
         if (previous.active || !previous.preedit.isEmpty()) {
             compositionStateValue.value = TextCompositionSnapshot(generation: previous.generation + UInt64(1))
         }
+    }
+
+    /*
+     * Back belongs to the focused editor before it belongs to a page, so a Back that arrives
+     * while a preedit is open cancels the composition instead of popping the screen out from
+     * under text the user is still writing. The claim is re-declared every frame; dropping it
+     * (focus moved, area became read-only, area stopped drawing) hands Back back to the page by
+     * ordinary priority order.
+     */
+    private func claimEditingBackSlot(ctx: UiContext): Unit {
+        ctx.claimEditingBack(id,
+            hasActiveComposition: {=> compositionStateValue.value.active},
+            cancel: {=> cancelCompositionForBack()})
+    }
+
+    // Composition-only cancel: the document, the caret, the selection, the scroll offset and the
+    // undo history all stay untouched, which is exactly what an IME cancel does.
+    private func cancelCompositionForBack(): Unit {
+        clearComposition()
     }
 
     private func reconcileComposition(ctx: UiContext): Unit {
