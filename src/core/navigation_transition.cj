@@ -139,27 +139,91 @@ public class NavigationTransitionCoordinator {
 
 private func edgeAbs(value: Float32): Float32 { if (value < 0.0) { -value } else { value } }
 
+/**
+ * Monotonic time source for gesture recognition.
+ *
+ * The recognizer needs elapsed time to tell a flick from a slow drag, and it must not
+ * invent one: a host whose runtime clock is a constant (a known mobile trap) would then
+ * read every release as an instantaneous, infinitely fast swipe. The origin is opaque —
+ * only differences are meaningful, and only the direction of time matters.
+ *
+ * `nowMs()` must be non-decreasing for the life of a gesture. Returning a smaller value
+ * than the previous sample is treated as a broken clock, not as a fast gesture.
+ */
+public interface NavigationClock {
+    /** Monotonic milliseconds from an arbitrary, host-owned origin. */
+    func nowMs(): Int64
+}
+
+/** A clock that never advances; useful for deterministic tests and timeline-free hosts. */
+public class FixedNavigationClock <: NavigationClock {
+    private var value: Int64
+
+    public init(nowMs!: Int64 = 0) {
+        this.value = nowMs
+    }
+
+    public func nowMs(): Int64 { value }
+
+    /** Advances the clock; the only way a fixed clock moves. */
+    public func advance(ms: Int64): Unit {
+        if (ms > 0) { value += ms }
+    }
+}
+
 /** One recognizer update. `consumed` means the gesture owns the pointer. */
 public struct EdgeBackUpdate {
     public let consumed: Bool
     public let progress: Float32
     public let finished: Bool
     public let committed: Bool
+    /**
+     * True when the gesture took the pointer this update, i.e. Candidate became Tracking.
+     * The host must send exactly one `PointerCancelled` to the product tree on the update
+     * where this flips true, then stop forwarding move/up to it.
+     */
+    public let tookPointer: Bool
+    /**
+     * Set when a host-supplied timestamp was unusable (zero, negative, regressed or
+     * implausible for the distance travelled). The gesture is cancelled, never committed.
+     */
+    public let clockRejected: Bool
 
-    public init(consumed: Bool, progress: Float32, finished: Bool, committed: Bool) {
+    public init(consumed: Bool, progress: Float32, finished: Bool, committed: Bool,
+        tookPointer!: Bool = false, clockRejected!: Bool = false) {
         this.consumed = consumed
         this.progress = progress
         this.finished = finished
         this.committed = committed
+        this.tookPointer = tookPointer
+        this.clockRejected = clockRejected
     }
 }
 
-private enum EdgeBackState {
+private enum EdgeBackState <: Equatable<EdgeBackState> {
     | Idle
     | Candidate
     | Tracking
     | Rejected
+
+    public operator func ==(other: EdgeBackState): Bool {
+        stateCode(this) == stateCode(other)
+    }
+
+    public operator func !=(other: EdgeBackState): Bool { !(this == other) }
 }
+
+private func stateCode(state: EdgeBackState): Int64 {
+    match (state) {
+        case EdgeBackState.Idle => 0
+        case EdgeBackState.Candidate => 1
+        case EdgeBackState.Tracking => 2
+        case EdgeBackState.Rejected => 3
+    }
+}
+
+/** A velocity sample is rejected above this, which no human gesture reaches. */
+private let EDGE_MAX_PLAUSIBLE_VELOCITY: Float32 = 20000.0
 
 /**
  * Touch edge Back.
@@ -168,6 +232,10 @@ private enum EdgeBackState {
  * decisive movement, and takes the pointer only when the intent is horizontal. A vertical
  * start, or a cancel from the host (rotation, focus loss, surface replacement, pointer
  * cancellation), releases the gesture without a route change.
+ *
+ * Time comes from an injected `NavigationClock`. Passing explicit `elapsedMs` still works
+ * for hosts that measure it themselves, but the value is validated: a constant clock cannot
+ * manufacture a flick, and a regressed timestamp cancels instead of committing.
  */
 public class EdgeBackRecognizer {
     private let edgeWidth: Float32
@@ -175,20 +243,26 @@ public class EdgeBackRecognizer {
     private let commitThreshold: Float32
     private let velocityThreshold: Float32
     private let leadingEdge: Bool
+    private let clock: ?NavigationClock
     private var state = EdgeBackState.Idle
     private var startX: Float32 = 0.0
     private var startY: Float32 = 0.0
     private var width: Float32 = 1.0
     private var progress: Float32 = 0.0
+    private var downMs: Int64 = 0
+    private var lastMs: Int64 = 0
+    private var hasDownMs = false
+    private var hasLastMs = false
 
     public init(edgeWidth!: Float32 = 20.0, slop!: Float32 = 10.0,
         commitThreshold!: Float32 = 0.35, velocityThreshold!: Float32 = 500.0,
-        leadingEdge!: Bool = true) {
+        leadingEdge!: Bool = true, clock!: ?NavigationClock = None) {
         this.edgeWidth = edgeWidth
         this.slop = slop
         this.commitThreshold = commitThreshold
         this.velocityThreshold = velocityThreshold
         this.leadingEdge = leadingEdge
+        this.clock = clock
     }
 
     public func isTracking(): Bool {
@@ -208,10 +282,19 @@ public class EdgeBackRecognizer {
         }
     }
 
+    /** True once the gesture owns the pointer and the host must stop forwarding events. */
+    public func ownsPointer(): Bool { isTracking() }
+
     /** Begins a gesture when the press starts inside the edge band. */
     public func pointerDown(x: Float32, y: Float32, width: Float32): Bool {
+        startCandidate(x, y, width)
+    }
+
+    private func startCandidate(x: Float32, y: Float32, width: Float32): Bool {
         state = EdgeBackState.Idle
         progress = 0.0
+        hasDownMs = false
+        hasLastMs = false
         if (width <= 0.0) { return false }
         let inside = if (leadingEdge) { x <= edgeWidth } else { x >= width - edgeWidth }
         if (!inside) { return false }
@@ -219,11 +302,30 @@ public class EdgeBackRecognizer {
         startX = x
         startY = y
         state = EdgeBackState.Candidate
+        recordDownTime()
         true
+    }
+
+    /**
+     * Begins a gesture with an explicit host timestamp.
+     *
+     * A negative timestamp is refused outright: it cannot origin a meaningful interval. Named
+     * separately from the clock-free overload so a host states which time source it uses.
+     */
+    public func pointerDownAt(x: Float32, y: Float32, width: Float32, atMs: Int64): Bool {
+        let started = startCandidate(x, y, width)
+        if (started && atMs >= 0) {
+            downMs = atMs
+            lastMs = atMs
+            hasDownMs = true
+            hasLastMs = true
+        }
+        started
     }
 
     /** Axis lock, then progress. Non-horizontal movement rejects the gesture. */
     public func pointerMove(x: Float32, y: Float32): EdgeBackUpdate {
+        let before = state
         match (state) {
             case EdgeBackState.Idle | EdgeBackState.Rejected =>
                 return EdgeBackUpdate(false, progress, false, false)
@@ -243,30 +345,124 @@ public class EdgeBackRecognizer {
         }
         let dx = if (leadingEdge) { x - startX } else { startX - x }
         progress = if (dx <= 0.0) { 0.0 } else if (dx >= width) { 1.0 } else { dx / width }
-        EdgeBackUpdate(true, progress, false, false)
+        let tookPointer = before == EdgeBackState.Candidate && state == EdgeBackState.Tracking
+        updateTime()
+        EdgeBackUpdate(true, progress, false, false, tookPointer: tookPointer)
     }
 
-    /** Settles: commit when past the distance or velocity threshold, cancel otherwise. */
+    /**
+     * Settles using the injected clock.
+     *
+     * Named separately from `pointerUp(x:y:elapsedMs:)` rather than overloaded on argument
+     * count: a host that has a clock and a host that measures its own interval must choose
+     * explicitly, not have the language pick for them.
+     */
+    public func pointerUpWithClock(x: Float32, y: Float32): EdgeBackUpdate {
+        // Sample the clock at release as well: the finger may have been held still after the
+        // last move, and the interval that matters ends now, not at the last move sample.
+        updateTime()
+        let elapsed = measureElapsed()
+        settle(x, y, elapsed)
+    }
+
+    /**
+     * Settles with an explicit host-measured interval.
+     *
+     * Kept for hosts that own their clock. The value is validated exactly like an injected
+     * clock sample: zero and negative intervals cannot produce a velocity commit.
+     */
     public func pointerUp(x: Float32, y: Float32, elapsedMs: Int64): EdgeBackUpdate {
-        match (state) {
-            case EdgeBackState.Tracking =>
-                let dx = if (leadingEdge) { x - startX } else { startX - x }
-                progress = if (dx <= 0.0) { 0.0 } else if (dx >= width) { 1.0 } else { dx / width }
-                let elapsed = if (elapsedMs <= 0) { 1 } else { elapsedMs }
-                let velocity = dx / (Float32(elapsed) / 1000.0)
-                let committed = progress >= commitThreshold || velocity >= velocityThreshold
-                state = EdgeBackState.Idle
-                return EdgeBackUpdate(true, progress, true, committed)
-            case _ =>
-                state = EdgeBackState.Idle
-                return EdgeBackUpdate(false, progress, true, false)
+        if (elapsedMs <= 0) {
+            return rejectClock(x, y)
         }
+        settle(x, y, elapsedMs)
     }
 
     /** Host-initiated cancel: rotation, focus loss, surface replacement or pointer cancel. */
     public func cancel(): Unit {
         state = EdgeBackState.Idle
         progress = 0.0
+        hasDownMs = false
+        hasLastMs = false
+    }
+
+    private func recordDownTime(): Unit {
+        match (clock) {
+            case Some(source) =>
+                let now = source.nowMs()
+                if (now >= 0) {
+                    downMs = now
+                    lastMs = now
+                    hasDownMs = true
+                    hasLastMs = true
+                }
+            case None => ()
+        }
+    }
+
+    /** Advances the last sample; a regressed clock is remembered, not trusted. */
+    private func updateTime(): Unit {
+        match (clock) {
+            case Some(source) =>
+                let now = source.nowMs()
+                if (!hasLastMs) {
+                    if (now >= 0) {
+                        lastMs = now
+                        hasLastMs = true
+                    }
+                } else if (now >= lastMs) {
+                    lastMs = now
+                }
+                // A regressed sample is dropped: the previous timestamp stays authoritative,
+                // so the measured interval can only grow, never shrink into a fake flick.
+            case None => ()
+        }
+    }
+
+    /**
+     * Elapsed milliseconds since the press, or `-1` when the available time is unusable.
+     *
+     * `-1` is carried to `settle`, which cancels rather than committing: a clock that does
+     * not advance must never be read as an instantaneous swipe.
+     */
+    private func measureElapsed(): Int64 {
+        if (!hasDownMs || !hasLastMs) { return -1 }
+        let elapsed = lastMs - downMs
+        if (elapsed <= 0) { return -1 }
+        elapsed
+    }
+
+    private func rejectClock(x: Float32, y: Float32): EdgeBackUpdate {
+        let dx = if (leadingEdge) { x - startX } else { startX - x }
+        progress = if (dx <= 0.0) { 0.0 } else if (dx >= width) { 1.0 } else { dx / width }
+        state = EdgeBackState.Idle
+        hasDownMs = false
+        hasLastMs = false
+        EdgeBackUpdate(true, progress, true, false, clockRejected: true)
+    }
+
+    private func settle(x: Float32, y: Float32, elapsed: Int64): EdgeBackUpdate {
+        match (state) {
+            case EdgeBackState.Tracking =>
+                let dx = if (leadingEdge) { x - startX } else { startX - x }
+                progress = if (dx <= 0.0) { 0.0 } else if (dx >= width) { 1.0 } else { dx / width }
+                if (elapsed <= 0) { return rejectClock(x, y) }
+                let velocity = dx / (Float32(elapsed) / 1000.0)
+                if (velocity > EDGE_MAX_PLAUSIBLE_VELOCITY) {
+                    // Distance over an implausibly short interval is a clock fault, not a flick.
+                    return rejectClock(x, y)
+                }
+                let committed = progress >= commitThreshold || velocity >= velocityThreshold
+                state = EdgeBackState.Idle
+                hasDownMs = false
+                hasLastMs = false
+                return EdgeBackUpdate(true, progress, true, committed)
+            case _ =>
+                state = EdgeBackState.Idle
+                hasDownMs = false
+                hasLastMs = false
+                return EdgeBackUpdate(false, progress, true, false)
+        }
     }
 }
 

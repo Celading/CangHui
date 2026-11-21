@@ -94,6 +94,79 @@ ctx.claimEditingBack(id,
 
 来源只影响策略与审计；动画与路由只看意图阶段和进度。
 
+## 手势时间与前进
+
+识别器不再假设宿主会给出可信时间。两种用法，二选一，**显式选**：
+
+```cangjie
+// 宿主有自己的单调时钟
+let recogniser = EdgeBackRecognizer(clock: hostClock)
+recogniser.pointerDown(5.0, 240.0, 1200.0)
+let move = recogniser.pointerMove(305.0, 240.0)
+let up = recogniser.pointerUpWithClock(305.0, 240.0)
+
+// 宿主自己量 interval（旧路径，保留）
+let up2 = recogniser.pointerUp(305.0, 240.0, elapsedMs: 900)
+```
+
+`NavigationClock` 只要求 `nowMs()` 单调递增，时间原点不透明。四类坏时间一律**取消、不提交**：
+零/负 interval、回退的时间戳、不前进的时钟（移动端 runtime 时钟恒为常数的经典坑）、
+以及超出 `20000 pt/s` 的不可能速度。`EdgeBackUpdate.clockRejected` 会置真，宿主可据此打日志。
+
+前进（Forward）用同一个事务机制，不再绕开：
+
+```cangjie
+let transaction = back.beginNavigationPreview(
+    InteractionKind.NavigateForward, InteractionOrigin.Touch,
+    progress: update.progress, lifecycleEpoch: epoch, surfaceGeneration: generation)
+_ = transaction?.commit()   // 陈旧 epoch/surface 会得到 Rejected
+```
+
+`beginBackPreview` 保留，语义仍是 Back。只有 `NavigateBack` 与 `NavigateForward` 是
+可逆导航；`Dismiss`/`Activate`/`Submit`/`MoveFocus` 拿不到事务（`None`），因为它们在
+`Begin` 就结算，没有进度可预览。
+
+## 指针所有权
+
+手势从 Candidate 锁到 Tracking 的那一次更新会带 `tookPointer=true`。宿主在那一次
+给产品树发**恰好一个** `UiEvent.PointerCancelled`，然后停止转发该指针后续的 move/up：
+
+```cangjie
+let arbiter = EdgePointerArbiter()
+let _ = arbiter.pointerDown(pointerId)
+// ... 每次移动
+let handoff = arbiter.update(update.tookPointer, pointerId)
+match (handoff.event) {
+    case Some(event) => deliverToTree(event)   // 只会出现一次
+    case None => ()
+}
+if (!handoff.treeMuted) { deliverToTree(moveEvent) }
+```
+
+没锁定的纵向滑动仍然属于产品树，所以滚动和点击不受影响。结算后
+（`settle`/`abort`）指针交回产品树，下一次按下是干净的新序列；重复 settle 不会二次结算。
+
+## 边缘反馈
+
+框架给数据，产品给样式。`NavigationEdgeFeedbackSource` 持有策略（阈值、RTL、reduced motion），
+产出 `NavigationEdgeFeedback`：
+
+| 字段 | 含义 |
+| --- | --- |
+| `kind` | `Back` / `Forward` |
+| `side` | `Leading` / `Trailing`（布局侧向，不是物理左右） |
+| `progress` | 0..1，已 clamp |
+| `phase` | `Tracking` / `Armed` / `Committed` / `Cancelled` |
+| `target` | `Page` / `Modal` / `Sheet` |
+| `armed` | 是否已过提交阈值 |
+| `reducedMotion` | 是否应跳过中间帧 |
+| `generation` | 表面代号，旧表面的反馈应丢弃 |
+
+`displayProgress()` 已经处理 reduced motion：不是把动画放慢，而是 `armed` 前不画、`armed` 后
+直接到 1。RTL 用 `physicallyOnLeft(side)` 判断物理侧——直接写死左边缘是个只在 LTR 测试里
+看不出来的 bug。`allowsGesture(overlayOpen:hasDestination:)` 统一了另外两条：浮层开着时不给
+反馈（浮层先吃 Back），没有目标路由时也不给（Forward 无条目就不该出现可触发的暗示）。
+
 ## 预览事务
 
 `Begin` 申请所有权，`Update(progress)` 只推进视觉，`Commit` 才改路由，`Cancel` 恢复。

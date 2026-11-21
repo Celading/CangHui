@@ -57,8 +57,21 @@ public let BACK_PRIORITY_CHILD_NAVIGATOR: Int64 = 700
 public let BACK_PRIORITY_PARENT_NAVIGATOR: Int64 = 600
 public let BACK_PRIORITY_ROOT: Int64 = 0
 
-private class BackRegistration {
-    let token: String
+/**
+ * Navigation kinds a preview transaction can carry.
+ *
+ * These are the reversible ones: a gesture can drive them forward and back, so a preview is
+ * meaningful and a cancelled preview has somewhere to return to. Everything else settles on
+ * `Begin` and never owns progress.
+ */
+public func isReversibleNavigation(kind: InteractionKind): Bool {
+    match (kind) {
+        case InteractionKind.NavigateBack | InteractionKind.NavigateForward => true
+        case _ => false
+    }
+}
+
+private class BackRegistration {    let token: String
     let name: String
     let priority: Int64
     let sequence: Int64
@@ -321,12 +334,54 @@ public class ApplicationBackController {
         lifecycleEpoch!: Int64,
         surfaceGeneration!: UInt64
     ): ?BackTransaction {
-        beginPreview(InteractionIntent(
-            InteractionKind.NavigateBack,
+        beginNavigationPreview(InteractionKind.NavigateBack, origin,
+            progress: progress, pointerId: pointerId,
+            lifecycleEpoch: lifecycleEpoch, surfaceGeneration: surfaceGeneration)
+    }
+
+    /**
+     * Preview-capable sources for any reversible navigation, not just Back.
+     *
+     * Forward needs the same protection the Back transaction has — one owner, an exactly-once
+     * settle, and rejection of anything stamped with a replaced surface or an older lifecycle.
+     * Encoding it as `NavigateBack` to reuse that machinery would misroute it to Back handlers,
+     * so the kind travels with the intent and handler selection sees it.
+     *
+     * Only reversible navigation kinds are accepted. `Activate`, `Submit`, `Dismiss` and
+     * `MoveFocus` are not progress-driven, and a preview of them would be a category error;
+     * they get `None` rather than a transaction that cannot mean anything.
+     */
+    public func beginNavigationPreview(
+        kind: InteractionKind,
+        origin: InteractionOrigin,
+        progress!: Float32 = 0.0,
+        pointerId!: UInt64 = 0,
+        lifecycleEpoch!: Int64,
+        surfaceGeneration!: UInt64
+    ): ?BackTransaction {
+        if (!isReversibleNavigation(kind)) { return None }
+        return beginPreview(InteractionIntent(
+            kind,
             origin,
             InteractionPhase.Begin,
             progress: progress,
             pointerId: pointerId,
+            surfaceGeneration: surfaceGeneration,
+            lifecycleEpoch: lifecycleEpoch
+        ))
+    }
+
+    /** The single intent helper hosts use for a non-predictive navigation of any kind. */
+    public func dispatchNavigation(
+        kind: InteractionKind,
+        origin: InteractionOrigin,
+        lifecycleEpoch!: Int64,
+        surfaceGeneration!: UInt64
+    ): BackDisposition {
+        dispatch(InteractionIntent(
+            kind,
+            origin,
+            InteractionPhase.Begin,
             surfaceGeneration: surfaceGeneration,
             lifecycleEpoch: lifecycleEpoch
         ))
