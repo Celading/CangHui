@@ -739,6 +739,15 @@ public import chui.core.FontFeatureStatus
 public import chui.core.FontFeatureSet
 public import chui.core.WritingMode
 public import chui.core.writingModeStatus
+public import chui.core.PendingSemanticAction
+public import chui.core.SemanticActionQueue
+public import chui.core.NativeSemanticAdapter
+public import chui.core.SemanticNodeGeometry
+public import chui.core.semanticTreeDigest
+public import chui.core.ACCESSIBILITY_UNVERIFIED_FIELDS
+public import chui.core.AccessibilityReceipt
+public import chui.core.accessibilityReceipt
+public import chui.core.RecordingSemanticAdapter
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest
