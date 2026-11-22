@@ -749,6 +749,11 @@ public import chui.core.AccessibilityReceipt
 public import chui.core.accessibilityReceipt
 public import chui.core.RecordingSemanticAdapter
 public import chui.core.NavigationSlideLayout
+public import chui.core.SymbolProviderPolicy
+public import chui.core.AccessibilityPolicy
+public import chui.core.KitContext
+public import chui.core.KitScope
+public import chui.core.kitDensityName
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest
 public import chui.core.NavigationCapability

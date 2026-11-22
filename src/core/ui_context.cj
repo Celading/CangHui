@@ -133,6 +133,9 @@ public class UiContext {
     private let inkRipples = ArrayList<InkRippleOverlay>()
     private let controlContentEnvironments = ArrayList<ControlContentEnvironment>()
     private let typographyEnvironments = ArrayList<TypographyEnvironment>()
+    // Kit scopes, innermost last. Same stack shape as typography: a sibling must not inherit a
+    // scope that was pushed for a different subtree.
+    private let kitScopes = ArrayList<KitContext>()
     private let interactionEnabledScopes = ArrayList<Bool>()
     // FrameGraph scheduling facts only. Native handles and provider objects never enter this list.
     private let nativeChildFrameSurfaces = ArrayList<NativeChildFrameSurface>()
@@ -347,6 +350,35 @@ public class UiContext {
         if (typographyEnvironments.isEmpty()) { return TypographyEnvironment() }
         typographyEnvironments[typographyEnvironments.size - 1]
     }
+
+    /**
+     * The kit in force for the current subtree.
+     *
+     * Falls back to the standard kit when nothing has been pushed, so a widget that reads this
+     * never has to handle an absent value.
+     */
+    public func kit(): KitContext {
+        if (kitScopes.isEmpty()) { return KitContext.standard() }
+        kitScopes[kitScopes.size - 1]
+    }
+
+    /**
+     * Runs one widget phase with `value` in force, restoring the previous kit on the way out.
+     *
+     * Same shape as [withTypographyEnvironment]: a subtree override must not survive the subtree,
+     * including when it throws. Pushing without a guaranteed pop is what leaks a kit to siblings.
+     */
+    public func withKitScope<T>(value: KitContext, body: () -> T): T {
+        kitScopes.add(value)
+        try {
+            body()
+        } finally {
+            kitScopes.remove(at: kitScopes.size - 1)
+        }
+    }
+
+    /** How deep the kit scope stack is; used to prove restoration. */
+    public func kitScopeDepth(): Int64 { kitScopes.size }
 
     /** Runs one widget phase with fieldwise inherited typography and automatic restoration. */
     public func withTypographyEnvironment<T>(environment: TypographyEnvironment, body: () -> T): T {
