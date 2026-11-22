@@ -695,6 +695,13 @@ public import chui.core.FrameDemand
 public import chui.core.frameDemandName
 public import chui.core.frameDemandNames
 public import chui.core.FRAME_DEMAND_ALL
+public import chui.core.FrameClockSource
+public import chui.core.frameClockSourceName
+public import chui.core.FrameClockDefect
+public import chui.core.frameClockDefectName
+public import chui.core.HostFrameStamp
+public import chui.core.ABSURD_FRAME_INTERVAL_MS
+public import chui.core.frameIntervalIsAbsurd
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest
