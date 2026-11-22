@@ -34,6 +34,14 @@ public class MobileWidgetRuntime {
     private let clock: FrameClock
     private let phases = FramePhaseAccumulator()
     private var frameCountMeasured: Int64 = 0
+    // Frame identity and staleness. The id counts for the lifetime of the runtime and is not
+    // reset when the surface changes: a reset would make "frame 5" occur once per surface and
+    // make every receipt that cites it ambiguous.
+    private var nextFrameId: UInt64 = 1
+    private var lastIdentity = FrameIdentity(0, 0)
+    private let frameGate = HostFrameGate()
+    private var refreshRateHz: ?UInt32 = None
+    private var lastEnvelope: ?HostFrameEnvelope = None
 
     public init(theme!: Theme = Theme.light(), clock!: ?FrameClock = None) {
         this.ctx = UiContext(renderer, theme)
@@ -62,6 +70,49 @@ public class MobileWidgetRuntime {
 
     /** Frames measured into the current phase window; diagnostics. */
     public func measuredFrameCount(): Int64 { frameCountMeasured }
+
+    /**
+     * Identity of the last rendered frame: which frame, on which surface.
+     *
+     * Available even when no frame has rendered yet, in which case `frameId` is 0 — a host reading
+     * `frameId == 0` after a render attempt learns the frame was refused, not that it was never
+     * attempted.
+     */
+    public func lastFrameIdentity(): FrameIdentity { lastIdentity }
+
+    /**
+     * Declares the host's current surface.
+     *
+     * Bumping this refuses frames stamped with an older generation: drawing them would place a
+     * correct-looking frame on the wrong surface.
+     */
+    public func setSurfaceGeneration(generation: UInt64): Unit {
+        frameGate.setSurfaceGeneration(generation)
+    }
+
+    public func surfaceGeneration(): UInt64 { frameGate.surfaceGeneration() }
+
+    /** Declares the host's refresh rate. Unknown stays unknown; it is never recorded as zero. */
+    public func setRefreshRate(hz: UInt32): Unit {
+        refreshRateHz = Some(hz)
+    }
+
+    /** Clears the declared refresh rate, returning the receipt to `unverified`. */
+    public func clearRefreshRate(): Unit { refreshRateHz = None }
+
+    /** The envelope of the last admitted frame, or `None` when no frame was admitted. */
+    public func lastFrameEnvelope(): ?HostFrameEnvelope { lastEnvelope }
+
+    /**
+     * The host's presentation outcome for the last frame.
+     *
+     * Always `unverified`: the framework cannot see the drawable, the upload or the command buffer.
+     * A host that has telemetry builds its own receipt and reports it; one that does not must not
+     * inherit a fabricated success here.
+     */
+    public func lastPresentationReceipt(): HostPresentationReceipt {
+        HostPresentationReceipt.unverified(lastIdentity)
+    }
 
     /**
      * Why the tree wants another frame, as a bit mask.
@@ -180,6 +231,7 @@ public class MobileWidgetRuntime {
         ctx.frame = FrameInfo(elapsedMs, synthesizedDelta)
         lastStamp = HostFrameStamp(FrameClockSource.Synthesized, elapsedMs, synthesizedDelta, None)
         elapsedMs += UInt64(16)
+        recordEnvelope(width, height)
         renderFrame(builder, width, height)
     }
 
@@ -245,7 +297,30 @@ public class MobileWidgetRuntime {
         // The tree sees the derived interval, so the number the receipt reports and the number the
         // animations consumed are the same number.
         ctx.frame = FrameInfo(frame.elapsedMs, intervalMs)
+        recordEnvelope(width, height)
         renderFrame(builder, width, height)
+    }
+
+    /**
+     * Stamps the frame with an identity and captures the host facts for the envelope.
+     *
+     * Called on both entries so a compatibility frame carries an identity too: a receipt that
+     * identifies only host-driven frames cannot be correlated with the frames that came from the
+     * fallback path during the same session.
+     */
+    private func recordEnvelope(width: Float32, height: Float32): Unit {
+        let identity = FrameIdentity(nextFrameId, frameGate.surfaceGeneration())
+        nextFrameId += 1
+        lastIdentity = identity
+        let scale = ctx.displayScale
+        lastEnvelope = Some(HostFrameEnvelope(
+            identity,
+            lastStamp,
+            FrameExtent(width, height),
+            FrameExtent(width * scale, height * scale),
+            scale,
+            refreshRateHz,
+            ctx.inputTransformRevision))
     }
 
     /**

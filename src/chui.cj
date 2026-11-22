@@ -701,6 +701,17 @@ public import chui.core.FrameClockDefect
 public import chui.core.frameClockDefectName
 public import chui.core.HostFrameStamp
 public import chui.core.ABSURD_FRAME_INTERVAL_MS
+public import chui.core.FrameIdentity
+public import chui.core.FrameExtent
+public import chui.core.FrameRejection
+public import chui.core.frameRejectionName
+public import chui.core.HostFrameEnvelope
+public import chui.core.HostFrameGate
+public import chui.core.PresentCommandStatus
+public import chui.core.presentCommandStatusName
+public import chui.core.PresentFailure
+public import chui.core.presentFailureName
+public import chui.core.HostPresentationReceipt
 public import chui.core.frameIntervalIsAbsurd
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
