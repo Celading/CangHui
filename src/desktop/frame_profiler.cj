@@ -1,5 +1,6 @@
 package chui.desktop
 
+import chui.core.{FramePhase, FramePhaseAccumulator}
 import sdl.system.PerformanceClock
 
 /*
@@ -8,17 +9,15 @@ import sdl.system.PerformanceClock
  * into its real phases — tree rebuild, layout, event dispatch, scene setup, tree draw, supersample
  * resolve, and present — and prints the averages every `interval` frames, so a slow frame can be
  * attributed to a specific phase instead of guessed at.
+ *
+ * The arithmetic lives in `chui.core.FramePhaseAccumulator` so the mobile runtime can measure the
+ * same phases without importing SDL. What stays here is the desktop's own rendering of them: this
+ * Chinese `--profile` line is a stable output contract, and moving the accumulator must not change
+ * a single byte of it.
  */
 class FrameProfiler {
     private let interval: Int64
-    private var frames: Int64 = 0
-    private var buildNs: UInt64 = 0
-    private var layoutNs: UInt64 = 0
-    private var eventNs: UInt64 = 0
-    private var beginNs: UInt64 = 0
-    private var treeNs: UInt64 = 0
-    private var resolveNs: UInt64 = 0
-    private var presentNs: UInt64 = 0
+    private let phases = FramePhaseAccumulator()
 
     init(interval: Int64) {
         this.interval = max(1, interval)
@@ -38,35 +37,40 @@ class FrameProfiler {
         resolve: UInt64,
         present: UInt64
     ): Unit {
-        buildNs += build
-        layoutNs += layout
-        eventNs += event
-        beginNs += begin
-        treeNs += tree
-        resolveNs += resolve
-        presentNs += present
-        frames += 1
-        if (frames >= interval) {
+        phases.recordFrame(
+            Int64(min(build, UInt64(Int64.Max))),
+            Int64(min(layout, UInt64(Int64.Max))),
+            Int64(min(event, UInt64(Int64.Max))),
+            Int64(min(begin, UInt64(Int64.Max))),
+            Int64(min(tree, UInt64(Int64.Max))),
+            Int64(min(resolve, UInt64(Int64.Max))),
+            Int64(min(present, UInt64(Int64.Max))))
+        if (phases.frames() >= interval) {
             report()
-            reset()
+            phases.reset()
         }
     }
 
     private func report(): Unit {
-        let n = UInt64(frames)
-        let total = buildNs + layoutNs + eventNs + beginNs + treeNs + resolveNs + presentNs
-        println("[profile] 每帧均值（${frames} 帧）：总 ${ms(total, n)} ＝ 构建 ${ms(buildNs, n)} ｜ 布局 ${ms(layoutNs, n)} ｜ 事件 ${ms(eventNs, n)} ｜ 起帧 ${ms(beginNs, n)} ｜ 绘树 ${ms(treeNs, n)} ｜ 降采样 ${ms(resolveNs, n)} ｜ 呈现 ${ms(presentNs, n)}")
+        println(line())
     }
 
-    private func reset(): Unit {
-        frames = 0
-        buildNs = 0
-        layoutNs = 0
-        eventNs = 0
-        beginNs = 0
-        treeNs = 0
-        resolveNs = 0
-        presentNs = 0
+    /**
+     * The exact text `--profile` prints.
+     *
+     * Public to the package so a regression test can compare it without capturing stdout: this
+     * line is a stable output contract, and moving the accumulator into `core` must not change a
+     * single byte of it.
+     */
+    func line(): String {
+        let frames = phases.frames()
+        let n = UInt64(frames)
+        let total = phases.totalNanos()
+        "[profile] 每帧均值（${frames} 帧）：总 ${ms(total, n)} ＝ 构建 ${msFor(FramePhase.Build, n)} ｜ 布局 ${msFor(FramePhase.Layout, n)} ｜ 事件 ${msFor(FramePhase.Event, n)} ｜ 起帧 ${msFor(FramePhase.Begin, n)} ｜ 绘树 ${msFor(FramePhase.Tree, n)} ｜ 降采样 ${msFor(FramePhase.Resolve, n)} ｜ 呈现 ${msFor(FramePhase.Present, n)}"
+    }
+
+    private func msFor(phase: FramePhase, n: UInt64): String {
+        ms(phases.nanos(phase), n)
     }
 
     // Formats an accumulated nanosecond sum as a per-frame millisecond average with two decimals.
