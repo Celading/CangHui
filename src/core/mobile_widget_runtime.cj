@@ -27,10 +27,40 @@ public class MobileWidgetRuntime {
     private var clockRejectedValue = false
     private var lastHostMs: Int64 = -1
     private var pendingClose = false
+    // Frame-phase measurement. The clock is injectable because the desktop profiler's source is
+    // an SDL call and a mobile host has no SDL; a hard dependency would make this path untestable
+    // off-device and unusable on the host it exists for.
+    private let clock: FrameClock
+    private let phases = FramePhaseAccumulator()
+    private var frameCountMeasured: Int64 = 0
 
-    public init(theme!: Theme = Theme.light()) {
+    public init(theme!: Theme = Theme.light(), clock!: ?FrameClock = None) {
         this.ctx = UiContext(renderer, theme)
+        this.clock = match (clock) {
+            case Some(value) => value
+            case None => SystemFrameClock()
+        }
     }
+
+    /**
+     * The framework's share of the frames rendered since the last [resetFramePhases].
+     *
+     * Host-owned phases are reported as `unverified`, never as zero: the framework cannot see the
+     * drawable, the upload or the command buffer, and a plausible zero there would be a claim it
+     * has no standing to make.
+     */
+    public func perfReceipt(): FrameworkFrameReceipt {
+        frameReceipt(phases)
+    }
+
+    /** Clears the phase window, so a host can measure one scenario at a time. */
+    public func resetFramePhases(): Unit {
+        phases.reset()
+        frameCountMeasured = 0
+    }
+
+    /** Frames measured into the current phase window; diagnostics. */
+    public func measuredFrameCount(): Int64 { frameCountMeasured }
 
     /** Installs the application view builder; safe to call once per app. */
     public func setBody(value: () -> Unit): Unit {
@@ -173,20 +203,42 @@ public class MobileWidgetRuntime {
         ctx.displayScale = 1.0
         ctx.fontScale = 1.0
         renderer.clearDrawIr()
+        // Phase measurement is unconditional and costs a clock read per boundary. A mobile host
+        // that cannot measure its own frame has nothing to report but a guess, and the consumer
+        // proved that guessing produces an authoritative-looking number nobody can check.
+        var mark = clock.nowNanos()
         let widget = buildRoot(builder, stateStore)
         root = Some(widget)
+        let afterBuild = clock.nowNanos()
+        phases.add(FramePhase.Build, afterBuild - mark)
+        mark = afterBuild
         widget.layout(ctx, Rect(0.0, 0.0, width, height))
+        let afterLayout = clock.nowNanos()
+        phases.add(FramePhase.Layout, afterLayout - mark)
+        mark = afterLayout
         // The tree may ask to close from inside the Frame handler (a self-terminating benchmark
         // does exactly that); the request is captured here and offered to the host, which owns
         // the display link and therefore owns stopping it.
         let _ = widget.handle(ctx, UiEvent.Frame(ctx.frame))
+        let afterEvent = clock.nowNanos()
+        phases.add(FramePhase.Event, afterEvent - mark)
+        mark = afterEvent
         if (ctx.shouldClose) {
             pendingClose = true
             ctx.shouldClose = false
         }
         renderer.beginScene(width, height, ctx.theme.bg)
+        let afterBegin = clock.nowNanos()
+        phases.add(FramePhase.Begin, afterBegin - mark)
+        mark = afterBegin
         widget.draw(ctx)
         renderer.endScene()
+        let afterTree = clock.nowNanos()
+        phases.add(FramePhase.Tree, afterTree - mark)
+        // `Resolve` is deliberately not recorded: a mobile host presents through Metal or UIKit
+        // with no supersampled resolve stage, so a nonzero value here would be invented.
+        phases.completeFrame()
+        frameCountMeasured += 1
         drawIrReport(width, height)
     }
 

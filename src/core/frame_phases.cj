@@ -115,6 +115,17 @@ public class FramePhaseAccumulator {
         frameCount += 1
     }
 
+    /**
+     * Counts one frame whose phases were added individually.
+     *
+     * A host that measures each phase at its own boundary calls `add` per boundary and then this
+     * once. Without it the totals accumulate while `frames` stays zero, and every average divides
+     * by nothing — the phases look measured and the window looks empty.
+     */
+    public func completeFrame(): Unit {
+        frameCount += 1
+    }
+
     /** Total nanoseconds across every phase. Saturates rather than wrapping. */
     public func totalNanos(): UInt64 {
         var sum: UInt64 = 0
