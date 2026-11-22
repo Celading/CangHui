@@ -50,6 +50,9 @@ func runCuicInternal(args: Array<String>, allowProjectScripts: Bool): Int64 {
     if (command == "doctor") {
         return doctorCommand(args, 2)
     }
+    if (command == "dev") {
+        return devCommand(args, 2)
+    }
     if (command == "bootstrap") {
         let platform = if (args.size > 2) { normalizePlatform(args[2]) } else { hostPlatform() }
         return bootstrap(platform, frameworkForCurrentCommand())
@@ -371,6 +374,7 @@ func helpText(): String {
     "  cuic init <directory> [--name <package>] [--platform <platform>]\n" +
     "      [--canghui-path <path> | --canghui-git <url> --canghui-commit <commit>]\n" +
     "  cuic doctor [target] [--project <directory>] [--json] [--verbose]\n" +
+        "  cuic dev <start|build|restart|restore|replay> [--target <platform>]\n" +
     "  cuic bootstrap [platform]\n" +
     "  cuic sdk verify <framework> [--json]\n" +
     "  cuic sdk compare <current-framework> <candidate-framework> [--json]\n" +
