@@ -713,6 +713,16 @@ public import chui.core.PresentFailure
 public import chui.core.presentFailureName
 public import chui.core.HostPresentationReceipt
 public import chui.core.frameIntervalIsAbsurd
+public import chui.core.TrackedPointer
+public import chui.core.PointerTracker
+public import chui.core.GestureRecognizer
+public import chui.core.ArenaOutcome
+public import chui.core.GestureArena
+public import chui.core.ScaleGestureRecognizer
+public import chui.core.RotationGestureRecognizer
+public import chui.core.SCALE_PRIORITY
+public import chui.core.ROTATION_PRIORITY
+public import chui.core.ROTATION_THRESHOLD_RADIANS
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest
