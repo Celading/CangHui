@@ -26,6 +26,7 @@ public class MobileWidgetRuntime {
     // reported rather than smoothed over with a made-up 16 ms.
     private var clockRejectedValue = false
     private var lastHostMs: Int64 = -1
+    private var lastStamp = HostFrameStamp(FrameClockSource.Synthesized, 0, 0, None)
     private var pendingClose = false
     // Frame-phase measurement. The clock is injectable because the desktop profiler's source is
     // an SDL call and a mobile host has no SDL; a hard dependency would make this path untestable
@@ -117,10 +118,19 @@ public class MobileWidgetRuntime {
     /**
      * Whether the last host frame stamp was rejected.
      *
-     * A regressed or zero-length interval cannot produce a velocity, a delta or an animation
-     * step, so the runtime records the rejection instead of substituting a plausible number.
+     * A derived view of [lastFrameStamp]: kept because existing callers only need the yes/no, while
+     * a receipt needs to know *which* fault. Both read the same value, so they cannot drift.
      */
     public func lastClockRejected(): Bool { clockRejectedValue }
+
+    /**
+     * The clock behind the last frame: where it came from and what was wrong with it.
+     *
+     * The compatibility entry reports `Synthesized`, because its 16 ms cadence is invented. A host
+     * reading a receipt can then tell a measured cadence from a made-up one instead of having to
+     * know which entry point the host happened to call.
+     */
+    public func lastFrameStamp(): HostFrameStamp { lastStamp }
 
     public func dispatchEvent(event: UiEvent): Bool {
         inputCount += 1
@@ -166,7 +176,9 @@ public class MobileWidgetRuntime {
         viewportHeight = height
         frameCount += 1
         clockRejectedValue = false
-        ctx.frame = FrameInfo(elapsedMs, if (frameCount > 1) { UInt64(16) } else { UInt64(0) })
+        let synthesizedDelta = if (frameCount > 1) { UInt64(16) } else { UInt64(0) }
+        ctx.frame = FrameInfo(elapsedMs, synthesizedDelta)
+        lastStamp = HostFrameStamp(FrameClockSource.Synthesized, elapsedMs, synthesizedDelta, None)
         elapsedMs += UInt64(16)
         renderFrame(builder, width, height)
     }
@@ -179,9 +191,14 @@ public class MobileWidgetRuntime {
      * means the runtime stops advancing its internal compatibility clock entirely — two clocks
      * driving one tree is how animation speed silently decouples from the screen.
      *
-     * An unusable stamp (regressed, or a non-positive interval after the first frame) is
-     * recorded in [lastClockRejected] rather than replaced with a plausible constant. The frame
-     * still renders: a broken clock must not freeze the UI, only be visible in the receipt.
+     * The interval handed to the tree is derived from the stamp, not taken from
+     * `FrameInfo.deltaMs`. A display link reports a timestamp, so a host that leaves `deltaMs` at
+     * zero was previously animating at zero while this runtime called its clock healthy: health and
+     * animation were reading different fields. One derivation, so they cannot disagree.
+     *
+     * An unusable stamp (regressed, frozen, or absurdly far ahead) is recorded in
+     * [lastFrameStamp] rather than replaced with a plausible constant. The frame still renders: a
+     * broken clock must not freeze the UI, only be visible in the receipt.
      */
     public func renderReportWithFrame(width: Float32, height: Float32, frame: FrameInfo): String {
         if (width <= 0.0 || height <= 0.0) {
@@ -197,19 +214,37 @@ public class MobileWidgetRuntime {
 
         let hostMs = Int64(frame.elapsedMs)
         clockRejectedValue = false
+        var defect: ?FrameClockDefect = None
+        // No previous stamp means no reference point, so nothing can be degenerate yet. The first
+        // frame's interval is the host's own value: there is nothing to derive it from.
+        var intervalMs = frame.deltaMs
         if (lastHostMs >= 0) {
             if (hostMs < lastHostMs) {
-                // Time went backwards: the delta has no meaning, so the frame is flagged and the
-                // stamp is kept as the new reference rather than ignored forever.
-                clockRejectedValue = true
+                // Time went backwards: the delta has no meaning. The stamp is still adopted as the
+                // new reference rather than ignored forever, or every later frame reports the same
+                // fault.
+                defect = FrameClockDefect.Regressed
+                intervalMs = 0
             } else if (hostMs == lastHostMs) {
                 // A frozen clock produces zero-length intervals, which look like an infinitely
                 // fast gesture to anything measuring velocity.
-                clockRejectedValue = true
+                defect = FrameClockDefect.Frozen
+                intervalMs = 0
+            } else {
+                intervalMs = UInt64(hostMs - lastHostMs)
+                if (frameIntervalIsAbsurd(intervalMs)) {
+                    // Reported, not clamped. If 31 seconds elapsed then 31 seconds elapsed;
+                    // rewriting the number would make the receipt honest and the screen wrong.
+                    defect = FrameClockDefect.AbsurdInterval
+                }
             }
         }
         lastHostMs = hostMs
-        ctx.frame = frame
+        clockRejectedValue = defect.isSome()
+        lastStamp = HostFrameStamp(FrameClockSource.Host, frame.elapsedMs, intervalMs, defect)
+        // The tree sees the derived interval, so the number the receipt reports and the number the
+        // animations consumed are the same number.
+        ctx.frame = FrameInfo(frame.elapsedMs, intervalMs)
         renderFrame(builder, width, height)
     }
 
