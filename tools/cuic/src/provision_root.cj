@@ -327,37 +327,56 @@ func selectProvisionEntry(
         ProvisionOutcome.Missing, "no installed payload matches")
 }
 
-/** `cuic toolchain discover [--target <t>]`. Read-only. */
+/**
+ * `cuic toolchain discover [--target <t>]`. Read-only.
+ *
+ * The `--target` filter used to compare the raw argument against `entry.target`, so `--target IOS`
+ * matched nothing and the command printed every entry while exiting 0. That reads as success and
+ * silently answers a different question than the one asked — the same failure shape as a build that
+ * accepts `--target ios` and does nothing. Now the value is normalised before it is compared, and an
+ * unknown platform is rejected instead of filtering to nothing.
+ */
 func toolchainCommand(args: Array<String>, start: Int64): Int64 {
     if (start >= args.size || args[start] != "discover") {
         println("usage: cuic toolchain discover [--target <platform>]")
         return 0
     }
-    var target = ""
-    var i = start + 1
-    while (i < args.size) {
-        if (args[i] == "--target") {
-            if (i + 1 >= args.size) {
-                println("error: --target requires a platform")
-                return 1
-            }
-            target = args[i + 1]
-            i += 2
-            continue
-        }
-        println("error: unknown toolchain option '${args[i]}'")
+    let request = try {
+        parseTargetOption(args[start + 1..])
+    } catch (error: CuicError) {
+        println("error: " + error.message)
         return 1
     }
+    for (leftover in request.rest) {
+        println("error: unknown toolchain option '${leftover}'")
+        return 1
+    }
+    let filter = request.target
     let root = provisionRootPath()
     let state = inspectProvisionRoot(root)
-    println(state.describe())
+    match (filter) {
+        case Some(value) => println(state.describe() + " filter=" + value)
+        case None => println(state.describe())
+    }
     let kinds: Array<ProvisionKind> = [ProvisionKind.Toolchain, ProvisionKind.Sdk, ProvisionKind.Provider]
+    var shown: Int64 = 0
     for (kind in kinds) {
         for (entry in discoverProvisionEntries(root, kind)) {
-            if (target.isEmpty() || entry.target == target) {
+            let matches = match (filter) {
+                case Some(value) => entry.target == value
+                case None => true
+            }
+            if (matches) {
                 println("  " + entry.identity())
+                shown += 1
             }
         }
+    }
+    // An empty result under a filter must say so, otherwise "filtered to nothing" and "root has
+    // nothing" print the same thing.
+    match (filter) {
+        case Some(value) => if (shown == 0) { println("  (no entries for target " + value + ")") }
+        case None => ()
     }
     0
 }
