@@ -682,6 +682,15 @@ public import chui.core.NavigationEdgeSide
 public import chui.core.NavigationEdgeFeedback
 public import chui.core.NavigationEdgeFeedbackSource
 public import chui.core.navigationEdgeTarget
+public import chui.core.FramePhase
+public import chui.core.framePhaseName
+public import chui.core.FRAME_PHASE_COUNT
+public import chui.core.FramePhaseAccumulator
+public import chui.core.FrameClock
+public import chui.core.ManualFrameClock
+public import chui.core.SystemFrameClock
+public import chui.core.FrameworkFrameReceipt
+public import chui.core.frameReceipt
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest
