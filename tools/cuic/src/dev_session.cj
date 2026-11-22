@@ -282,8 +282,15 @@ func walkDevTree(path: Path, accumulator: DevFingerprintAccumulator): Unit {
     if (!info.isDirectory()) {
         accumulator.seen = true
         accumulator.bytes += info.size
-        let stamp = info.lastModificationTime.toUnixTimeStamp().toSeconds()
-        if (stamp > accumulator.newestMillis) { accumulator.newestMillis = stamp }
+        // A modification time the platform declines to report must not abort the fingerprint:
+        // one unreadable stamp would turn every build into an error instead of a measurement.
+        // Such a file still counts toward the byte total, which is enough to notice a change.
+        try {
+            let stamp = info.lastModificationTime.toUnixTimeStamp().toSeconds()
+            if (stamp > accumulator.newestMillis) { accumulator.newestMillis = stamp }
+        } catch (_: Exception) {
+            ()
+        }
         return
     }
     let directory = Directory.readFrom(path)
