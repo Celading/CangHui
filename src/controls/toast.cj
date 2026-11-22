@@ -2,7 +2,7 @@ package chui.controls
 
 import std.collection.ArrayList
 import sdl.{Color, Fonts, FontSizes, Rect, Size, UiEvent, clampF32}
-import chui.core.{Length, LengthUnit, UiContext, Widget, ellipsize, emit, wrapText}
+import chui.core.{FrameDemand, Length, LengthUnit, UiContext, Widget, ellipsize, emit, wrapText}
 
 private let TOAST_MARGIN: Float32 = 16.0
 private let TOAST_WIDTH: Float32 = 320.0
@@ -152,7 +152,7 @@ public class ToastLayer <: Widget {
                 toaster.tick(info.deltaMs)
                 // Keep frames coming while toasts animate; without this the idle loop would freeze them.
                 if (!toaster.isEmpty()) {
-                    ctx.requestFrame()
+                    ctx.requestFrame(FrameDemand.Toast)
                 }
             case _ => ()
         }

@@ -62,6 +62,32 @@ public class MobileWidgetRuntime {
     /** Frames measured into the current phase window; diagnostics. */
     public func measuredFrameCount(): Int64 { frameCountMeasured }
 
+    /**
+     * Why the tree wants another frame, as a bit mask.
+     *
+     * Read-and-clear, because the caller owns the frame boundary: a mask that persisted across
+     * frames would say "something once asked", which is indistinguishable from no answer. The
+     * mobile host needs this for the same reason the desktop loop does — to answer "what kept the
+     * screen awake" from a receipt instead of bisecting the product.
+     */
+    public func takeFrameDemandMask(): Int64 { ctx.takeFrameDemandMask() }
+
+    /** Names of the reasons in [takeFrameDemandMask], stable spelling. */
+    public func frameDemandNames(mask: Int64): Array<String> { frameDemandNames(mask) }
+
+    /**
+     * One unconditional loop tick.
+     *
+     * A mobile host calls this every loop pass, whether or not it renders. A watchdog must stay
+     * alive while the screen is idle — that is exactly when a stall happens — but this must not
+     * dispatch `UiEvent.Frame` or count a frame: conflating the two either blinds the watchdog or
+     * double-advances every frame counter.
+     */
+    public func heartbeat(nowMs: UInt64): Unit { ctx.heartbeat(nowMs) }
+
+    /** Loop ticks seen; not a frame count. */
+    public func heartbeatTicks(): Int64 { ctx.heartbeatTicks() }
+
     /** Installs the application view builder; safe to call once per app. */
     public func setBody(value: () -> Unit): Unit {
         this.body = value
