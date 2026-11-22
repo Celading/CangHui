@@ -5,10 +5,9 @@ import sdl.{FrameInfo, Rect, Size, UiEvent}
 /*
  * C1–C4 acceptance: a frame knows which clock drove it, and says when that clock is broken.
  *
- * These are the leftovers of `HN-ISSUE-20261122-004`, which fixed the mobile frame dispatch but
- * recorded the clock contract itself as a follow-up: `004`'s own acceptance asked for a structured
- * marker for "regressed / zero interval / absurd interval", and only two of the three were written,
- * all three squashed into one Bool.
+ * The mobile frame dispatch landed without a complete clock contract: its acceptance asked for a
+ * structured marker for "regressed / zero interval / absurd interval", and only two of the three
+ * were written, all three squashed into one Bool.
  *
  * The worse one is not the missing marker. The runtime judges clock health from `elapsedMs` but
  * hands the tree a `FrameInfo` whose `deltaMs` it never inspects, and the tree drives every
