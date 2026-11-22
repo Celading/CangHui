@@ -206,7 +206,7 @@ protected func advanceScrollMotion(
         offset.value = next
     }
     if (motion.active()) {
-        ctx.requestFrame()
+        ctx.requestFrame(FrameDemand.ScrollMotion)
     }
 }
 
@@ -224,7 +224,7 @@ protected func applyWheelScroll(
         offset.value = next
     }
     if (motion.active()) {
-        ctx.requestFrame()
+        ctx.requestFrame(FrameDemand.ScrollMotion)
     }
 }
 

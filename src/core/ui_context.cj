@@ -394,6 +394,11 @@ public class UiContext {
     // per-frame FrameHandler. The desktop loop reads and clears it each rendered frame (takeFrameRequest)
     // so these animations stay alive while the loop otherwise skips idle frames (档 0).
     private var continuousFrameRequested = false
+    // Why frames were requested, and how many loop ticks have run regardless of drawing. Both are
+    // per-frame facts the host reads; neither is a frame counter.
+    private let demandTracker = FrameDemandTracker()
+    private var heartbeatCount: Int64 = 0
+    private var lastHeartbeatMs: UInt64 = 0
     private var scheduledFrameAtMs: ?UInt64 = None
 
     /**
@@ -403,6 +408,56 @@ public class UiContext {
      */
     public func requestFrame(): Unit {
         continuousFrameRequested = true
+        // A caller that does not say why is recorded as unspecified, never guessed at: an honest
+        // gap in the receipt is more useful than a confident wrong attribution.
+        demandTracker.record(FrameDemand.Unspecified)
+    }
+
+    /**
+     * Requests a frame and states why.
+     *
+     * The reason is what lets a host answer "what kept the screen awake for three seconds" from
+     * a receipt instead of bisecting the product. Reasons combine into a bit mask per frame.
+     */
+    public func requestFrame(demand: FrameDemand): Unit {
+        continuousFrameRequested = true
+        demandTracker.record(demand)
+    }
+
+    /** Reasons recorded so far in this frame, as a bit mask. */
+    public func frameDemandMask(): Int64 { demandTracker.currentMask() }
+
+    /** Reasons recorded so far in this frame, as stable names. */
+    public func frameDemandNames(): Array<String> { demandTracker.currentNames() }
+
+    /**
+     * Reads the accumulated reasons and clears them.
+     *
+     * The host owns the frame boundary, so it owns the reset: a mask that persisted across frames
+     * would answer "something once asked", which is indistinguishable from no answer.
+     */
+    public func takeFrameDemandMask(): Int64 { demandTracker.take() }
+
+    /**
+     * One unconditional loop tick.
+     *
+     * Distinct from a frame on purpose. A watchdog must stay alive while the screen is idle —
+     * that is exactly when a stall happens — but a heartbeat must not dispatch `UiEvent.Frame`,
+     * rebuild the tree or count as a presented frame. Conflating the two either leaves the
+     * watchdog blind when nothing is drawn, or double-advances every frame counter.
+     */
+    public func heartbeat(nowMs: UInt64): Unit {
+        lastHeartbeatMs = nowMs
+        heartbeatCount += 1
+    }
+
+    /** Loop ticks seen since construction; diagnostics, not a frame count. */
+    public func heartbeatTicks(): Int64 { heartbeatCount }
+
+    /** Last value passed to [heartbeat]; `None` before the first tick. */
+    public func lastHeartbeatAt(): ?UInt64 {
+        if (heartbeatCount == 0) { return None }
+        Some(lastHeartbeatMs)
     }
 
     /**

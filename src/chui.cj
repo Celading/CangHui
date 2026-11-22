@@ -691,6 +691,10 @@ public import chui.core.ManualFrameClock
 public import chui.core.SystemFrameClock
 public import chui.core.FrameworkFrameReceipt
 public import chui.core.frameReceipt
+public import chui.core.FrameDemand
+public import chui.core.frameDemandName
+public import chui.core.frameDemandNames
+public import chui.core.FRAME_DEMAND_ALL
 public import chui.core.NavigationSlideLayout
 public import chui.core.NavigationLinkMode
 public import chui.core.NavigationRequest

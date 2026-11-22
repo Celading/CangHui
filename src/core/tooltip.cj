@@ -50,7 +50,7 @@ public class Tooltip <: Widget {
                 // Still counting down to the reveal: request the next frame so the clock keeps
                 // advancing while the pointer rests, otherwise the dirty-frame loop (档 0) would idle
                 // here and the tooltip would never appear.
-                ctx.requestFrame()
+                ctx.requestFrame(FrameDemand.Tooltip)
             }
         } else if (hoverStart.value != UInt64.Max) {
             hoverStart.value = UInt64.Max // reset once; a per-frame write would be wasted churn
