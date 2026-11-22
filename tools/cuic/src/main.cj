@@ -456,18 +456,35 @@ func hostPlatform(): String {
     "windows"
 }
 
+/**
+ * True when `value` names a platform a positional argument can select.
+ *
+ * Derived from `normalizeTarget` rather than restated: this predicate and the parser had already
+ * drifted once (both omitted `ios`, which is a proven platform for this framework), and a
+ * hand-maintained parallel alias list is how that drift happens.
+ */
 func isPlatform(value: String): Bool {
-    value == "mac" || value == "macos" || value == "darwin" || value == "win" ||
-    value == "windows" || value == "linux" || value == "android" ||
-    value == "harmony" || value == "ohos"
+    try {
+        let _ = normalizeTarget(value)
+        true
+    } catch (_: CuicError) {
+        false
+    }
 }
 
+/**
+ * Normalises a platform name. Retained for the older positional call sites.
+ *
+ * Forwards to `normalizeTarget` so the alias table exists once. Before this, the two tables had
+ * diverged: this one did not know `ios`/`ipados` at all, so `cuic dev --target ios` reported
+ * "unknown platform 'ios'" for a platform the framework is actually proven on.
+ */
 func normalizePlatform(value: String): String {
-    if (value == "mac" || value == "macos" || value == "darwin") { return "macos" }
-    if (value == "win" || value == "windows") { return "windows" }
-    if (value == "linux" || value == "android") { return value }
-    if (value == "harmony" || value == "ohos") { return "harmony" }
-    throw CuicError("unknown platform '${value}'")
+    try {
+        return normalizeTarget(value)
+    } catch (error: CuicError) {
+        throw CuicError("unknown platform '${value}'")
+    }
 }
 
 func currentDirectory(): String {

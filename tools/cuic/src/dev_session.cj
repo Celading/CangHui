@@ -170,7 +170,20 @@ func unsupportedDevReport(action: String, target: String): DevReport {
     DevReport(action, target, DevChangeKind.Unchanged, false, detail)
 }
 
-/** Parses `cuic dev <action> --target <target>`. */
+/**
+ * Parses `cuic dev <action> [--target <target>]`.
+ *
+ * Goes through the shared parser rather than a local `while` loop: this site used to call
+ * `normalizePlatform`, whose alias table did not contain `ios`, so `cuic dev restart --target ios`
+ * failed with "unknown platform 'ios'" on the one platform the framework has device evidence for.
+ * Routing through `parseTargetOption` also makes `--target=x` behave like `--target x` here, which
+ * the local loop did not accept at all.
+ *
+ * `--target` stays optional and defaults to the host platform. That is the existing behaviour and
+ * `parseDefaultsTargetToTheHostAndAcceptsAnOverride` pins it; the capability table declares `dev` as
+ * requiring a target, which was already wrong before this change and is not fixed by breaking the
+ * callers that rely on the default.
+ */
 func parseDevRequest(args: Array<String>, start: Int64): (String, String) {
     if (start >= args.size) {
         throw CuicError("dev requires an action: ${joinDevActions()}")
@@ -179,19 +192,11 @@ func parseDevRequest(args: Array<String>, start: Int64): (String, String) {
     if (!DEV_ACTIONS.contains(action)) {
         throw CuicError("unknown dev action '${action}'; expected ${joinDevActions()}")
     }
-    var target = hostPlatform()
-    var i = start + 1
-    while (i < args.size) {
-        let value = args[i]
-        if (value == "--target") {
-            if (i + 1 >= args.size) { throw CuicError("--target requires a platform") }
-            target = normalizePlatform(args[i + 1])
-            i += 2
-            continue
-        }
-        throw CuicError("unknown dev option '${value}'")
+    let request = parseTargetOption(args[start + 1..])
+    for (leftover in request.rest) {
+        throw CuicError("unknown dev option '${leftover}'")
     }
-    (action, target)
+    (action, request.resolvedOr(hostPlatform()))
 }
 
 /** True when an action name is part of the vocabulary; used by the dispatcher and by tests. */
