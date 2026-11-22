@@ -20,6 +20,8 @@ public enum GuardKitKind {
     | Decoder
     | Error
     | Close
+    /** Performance sampling. Appended, not inserted: kind names go into receipts. */
+    | Perf
 }
 
 internal func guardKitKindName(kind: GuardKitKind): String {
@@ -35,6 +37,7 @@ internal func guardKitKindName(kind: GuardKitKind): String {
         case GuardKitKind.Decoder => "decoder"
         case GuardKitKind.Error => "error"
         case GuardKitKind.Close => "close"
+        case GuardKitKind.Perf => "perf"
     }
 }
 
