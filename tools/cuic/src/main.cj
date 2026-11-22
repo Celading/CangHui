@@ -56,6 +56,9 @@ func runCuicInternal(args: Array<String>, allowProjectScripts: Bool): Int64 {
     if (command == "toolchain") {
         return toolchainCommand(args, 2)
     }
+    if (command == "target") {
+        return targetCommand(args, 2)
+    }
     if (command == "bootstrap") {
         let platform = if (args.size > 2) { normalizePlatform(args[2]) } else { hostPlatform() }
         return bootstrap(platform, frameworkForCurrentCommand())
