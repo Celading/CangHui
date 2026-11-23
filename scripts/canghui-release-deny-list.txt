@@ -13,3 +13,6 @@ canghui.frame-trace.v0
 canghui.frame-replay.v0
 cui.frame.replay
 canghui.guard-kit.v0
+canghui.perf.session.v1
+perf: started
+perf: overlay=
