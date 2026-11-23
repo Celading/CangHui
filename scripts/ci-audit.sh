@@ -80,6 +80,14 @@ python3 scripts/audit-license-safety.py
 step "consumer binding check"
 python3 scripts/test-consumer-binding.py
 
+step "consumer build gate"
+# Downstream breakage has to be able to redden this lane: every other check here looks
+# only inward, so a facade export that disappears stays green until a consumer builds.
+# The fixtures need no toolchain. The real consumer build needs one, so it records an
+# explicit skip when the host has no consumer manifest instead of passing silently.
+python3 scripts/test-consumer-build.py
+python3 scripts/verify-consumer-build.py
+
 step "release gate predicates"
 python3 scripts/test-release-gate.py
 
