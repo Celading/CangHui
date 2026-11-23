@@ -39,6 +39,31 @@ consumer's first build breaks. `scripts/verify-consumer-build.py` closes that ga
 The gate's red is a real red: removing one `public import` from the facade made a downstream
 build report 10 errors and this gate fail with it.
 
+## Acceptance ladder
+
+Alongside the gates there is a machine-refusable packet record format
+(`tools/cuic/src/acceptance_ladder.cj`). It exists because one failure shape kept recurring: a
+primitive with passing tests whose production entry nobody wired, which looks exactly like
+finished work from the outside.
+
+```
+protocol=canghui.acceptance.v1 code=<id> claimed=<n> evidenced=<n>
+  production-entry-wired=yes|no verdict=complete|incomplete [defects=<n>]
+```
+
+Four rules separate "looks complete" from "is complete":
+
+- a rung is claimed with no evidence path;
+- **tests are claimed while the production entry is unwired** (the main purpose);
+- platform behaviour is recorded with no device receipt;
+- settlement is claimed before the receiver receipt exists.
+
+An unknown key or rung fails to parse: a typo that silently produced an empty field would leave
+the record claiming a rung it never listed.
+
+The ladder is a judgement library, **not yet a gate wired into CI**. Where a packet's record
+lives is a project governance convention the framework does not get to decide on its own.
+
 ## Receipt contract
 
 `scripts/ci-receipt.py` writes `target/ci-receipt.json` (audit lane:
