@@ -31,6 +31,27 @@ CangHui 的 CI 不接受"日志是绿的"这种结论。每条道结束都写一
 
 本门的红是真红：删掉门面上的一个 `public import` 后，下游一次构建报 10 个错误，本门随之失败。
 
+## 验收阶梯
+
+`cuic perf` 之外，还有一份**可被机器拒绝**的包记录格式（`tools/cuic/src/acceptance_ladder.cj`）。
+它存在的原因是重复出现的失败形态：原语有测试、生产入口没接，而两者从外面看一模一样。
+
+```
+protocol=canghui.acceptance.v1 code=<id> claimed=<n> evidenced=<n>
+  production-entry-wired=yes|no verdict=complete|incomplete [defects=<n>]
+```
+
+四条判据把"看起来完成"和"确实完成"分开：
+
+- 声称爬过某一档、却没有对应证据路径；
+- **声称测试通过、但生产入口未接线**（这一条是主要目的）；
+- 记录了平台行为、却没有设备回执；
+- 在 receiver 回执存在之前声称已结算。
+
+未知的键或档位**解析即失败**：拼写错误若静默产生一个空字段，记录就会声称一个它从未列出的档位。
+
+这份阶梯是**判定库，不是已接进 CI 的门**。包的记录文件放在哪里属于项目治理约定，不由框架单方面决定。
+
 ## 回执契约
 
 `scripts/ci-receipt.py` 写 `target/ci-receipt.json`（审计道写 `target/audit-receipt.json`）：
