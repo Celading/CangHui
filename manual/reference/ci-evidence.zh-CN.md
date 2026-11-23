@@ -9,11 +9,27 @@ CangHui 的 CI 不接受"日志是绿的"这种结论。每条道结束都写一
 
 | 道 | 入口 | 运行位置 | 证明什么 |
 | --- | --- | --- | --- |
-| 快速审计 | `scripts/ci-audit.sh` | hosted `audit` 作业（ubuntu-latest）与本地 | 公开面、版本镜像与通道、远端变更守卫、原生来源、许可清点、消费方绑定、发布门谓词、文件行数上限 |
-| 构建与测试 | `scripts/ci.sh` | hosted `build-test` 作业（macos-14，受信）与本地 | 审计道的全部，加上仓颉构建/测试、外部消费者编译、包矩阵、GuardKit debug 测试、CLI/安装 smoke、发布排除构建 |
+| 快速审计 | `scripts/ci-audit.sh` | hosted `audit` 作业（ubuntu-latest）与本地 | 公开面、版本镜像与通道、远端变更守卫、原生来源、许可清点、消费方绑定、消费方构建门夹具、发布门谓词、文件行数上限 |
+| 构建与测试 | `scripts/ci.sh` | hosted `build-test` 作业（macos-14，受信）与本地 | 审计道的全部，加上仓颉构建/测试、外部消费者编译、消费方构建、包矩阵、GuardKit debug 测试、CLI/安装 smoke、发布排除构建 |
 
 `scripts/test-ci-parity.py` 在"某个快速检查只存在于一条道"时直接失败。需要仓颉工具链、已构建
 产物或打包工具的检查在该脚本里逐条登记为 local-only 并写理由，让差异是显式的而不是偶然的。
+
+## 消费方构建门
+
+框架自己的测试永远看不到下游。门面少导出一个符号、包改名、公开类型变形，`cjpm test` 全部
+照绿，直到消费方第一次构建才炸。`scripts/verify-consumer-build.py` 补上这一环：
+
+- 只认 **`path` 依赖且解析到本仓库** 的消费方为 `live`；`git` 固定提交的消费方记为 `pinned`，
+  **永远不算通过**——它构建的是一个冻结副本，通过也证明不了这棵树的门面。
+- 消费方跑它**自己的文档化构建入口**，退出码非零即判红，并把它的错误尾部留在记录里。
+- 配置清单放在宿主机，不进成员仓：`$CANGHUI_CONSUMER_MANIFEST`，或复用
+  `$CANGKUI_GOVERNANCE_ROOT/docs/CangHui/consumers.toml`。没有清单时记 `skip` 并说明
+  "下游未检查"，绝不静默通过。`--require-consumer` 把这种 skip 变成失败（退出码 3）。
+- `scripts/test-consumer-build.py` 用夹具证明控制流本身有效：非 live 不算过、构建失败判红、
+  清单损坏或消费方目录消失都是输入错误而不是通过。
+
+本门的红是真红：删掉门面上的一个 `public import` 后，下游一次构建报 10 个错误，本门随之失败。
 
 ## 回执契约
 

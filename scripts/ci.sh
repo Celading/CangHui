@@ -175,6 +175,13 @@ python3 scripts/test-public-surface-audit.py
 step "consumer binding check"
 python3 scripts/test-consumer-binding.py
 
+step "consumer build gate"
+# The framework's own suite cannot see a consumer. This step builds one through its own
+# documented entry and fails the lane when it no longer compiles; without a configured
+# consumer manifest it records an explicit skip instead of a silent pass.
+python3 scripts/test-consumer-build.py
+python3 scripts/verify-consumer-build.py
+
 step "release gate predicates"
 python3 scripts/test-release-gate.py
 

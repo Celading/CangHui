@@ -9,12 +9,35 @@ receipt that records what the run actually had, so a later reader can replay or 
 
 | Lane | Entry | Runs where | What it proves |
 | --- | --- | --- | --- |
-| Fast audit | `scripts/ci-audit.sh` | hosted `audit` job (ubuntu-latest) and locally | public surface, version mirrors and channel, remote-mutation guard, native provenance, licence inventory, consumer binding, release-gate predicates, file-size guard |
-| Build and test | `scripts/ci.sh` | hosted `build-test` job (macos-14, trusted) and locally | everything the audit lane runs plus Cangjie build/test, external consumer compile, package matrix, GuardKit debug tests, CLI/install smoke, release-exclusion build |
+| Fast audit | `scripts/ci-audit.sh` | hosted `audit` job (ubuntu-latest) and locally | public surface, version mirrors and channel, remote-mutation guard, native provenance, licence inventory, consumer binding, consumer-build gate fixtures, release-gate predicates, file-size guard |
+| Build and test | `scripts/ci.sh` | hosted `build-test` job (macos-14, trusted) and locally | everything the audit lane runs plus Cangjie build/test, external consumer compile, consumer build, package matrix, GuardKit debug tests, CLI/install smoke, release-exclusion build |
 
 `scripts/test-ci-parity.py` fails the build if a fast check exists in only one lane. Commands
 that need a Cangjie toolchain, built binaries or packaging tools are listed there as
 local-only with the reason, so the divergence is explicit instead of accidental.
+
+## Consumer build gate
+
+The framework's own suite never sees a downstream project. A facade export disappears, a
+package renames, or a public type changes shape, and `cjpm test` stays green until the
+consumer's first build breaks. `scripts/verify-consumer-build.py` closes that gap:
+
+- Only a consumer declaring `chui` as a **path** dependency that resolves to this repository
+  counts as `live`. A consumer pinned to a git commit is recorded as `pinned` and **never
+  counts as a pass**: it builds a frozen copy, so a green result says nothing about this tree.
+- The consumer runs **its own documented build entry**. A non-zero exit fails the gate and
+  the tail of its own error is kept in the record.
+- The configuration lives on the host, not in the member repository:
+  `$CANGHUI_CONSUMER_MANIFEST`, or `$CANGKUI_GOVERNANCE_ROOT/docs/CangHui/consumers.toml`.
+  With no manifest the step records `skip` and says downstream compilation was **not**
+  checked; it never passes silently. `--require-consumer` turns that skip into a failure
+  (exit code 3).
+- `scripts/test-consumer-build.py` proves the control flow with fixtures: a non-live binding
+  is not a pass, a failed build is red, and a broken manifest or a vanished consumer
+  directory is a broken input rather than a success.
+
+The gate's red is a real red: removing one `public import` from the facade made a downstream
+build report 10 errors and this gate fail with it.
 
 ## Receipt contract
 
