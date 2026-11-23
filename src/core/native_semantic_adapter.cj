@@ -110,12 +110,24 @@ public struct SemanticNodeGeometry {
  * receipt cannot be compared with an earlier one. Includes role, label, value, actions and
  * parentage — the things a screen reader actually reads — and excludes geometry, which changes
  * during animation without the content changing.
+ *
+ * Actions are folded as a **set**: the capabilities a node offers are what a screen reader can
+ * invoke, and listing the same capabilities in a different order is the same accessibility state.
+ * Actions were documented here from the start but were missing from the input, so changing one
+ * node's actions left the digest unchanged and a receipt could not distinguish two different
+ * states.
+ *
+ * This is a stable comparison digest, not a cryptographic hash: it answers "is this the same
+ * accessibility state as before", not "could this be forged".
+ *
+ * Sensitive values are redacted upstream, before a node enters the tree, so nothing here has to
+ * strip them — and nothing here may reintroduce them from another field.
  */
 public func semanticTreeDigest(tree: SemanticTreeSnapshot): String {
     let lines = ArrayList<String>()
     for (node in tree.nodes) {
         lines.add(node.id + "|" + node.parentId + "|" + node.role + "|" + node.label + "|" +
-            node.value + "|" + node.widgetType)
+            node.value + "|" + node.widgetType + "|actions=" + semanticActionSetKey(node.actions))
     }
     lines.sort()
     var seed = "window=" + tree.windowId + ";count=" + lines.size.toString() + ";"
@@ -123,6 +135,43 @@ public func semanticTreeDigest(tree: SemanticTreeSnapshot): String {
         seed += line + ";"
     }
     return semanticStableDigest(seed)
+}
+
+/**
+ * The stable key for one node's action set.
+ *
+ * Sorted and de-duplicated on purpose: the key must depend on which capabilities exist, not on the
+ * order a widget declared them in and not on how many times one was listed. `activate,focus` and
+ * `focus,activate` are one state, and a digest that said otherwise would report a content change
+ * every time a builder reordered its declarations.
+ */
+func semanticActionSetKey(actions: Array<SemanticActionKind>): String {
+    if (actions.isEmpty()) {
+        return ""
+    }
+    let names = ArrayList<String>()
+    for (action in actions) {
+        let name = semanticActionName(action)
+        var seen = false
+        for (existing in names) {
+            if (existing == name) {
+                seen = true
+                break
+            }
+        }
+        if (!seen) {
+            names.add(name)
+        }
+    }
+    names.sort()
+    var key = ""
+    for (name in names) {
+        if (key.size > 0) {
+            key += ","
+        }
+        key += name
+    }
+    key
 }
 
 /** Every field a host must confirm before an accessibility claim can be called verified. */
