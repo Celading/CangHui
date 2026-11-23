@@ -124,8 +124,17 @@ public class MobileWidgetRuntime {
      */
     public func takeFrameDemandMask(): Int64 { ctx.takeFrameDemandMask() }
 
-    /** Names of the reasons in [takeFrameDemandMask], stable spelling. */
-    public func frameDemandNames(mask: Int64): Array<String> { frameDemandNames(mask) }
+    /**
+     * Names of the reasons in [takeFrameDemandMask], stable spelling.
+     *
+     * Delegates through a differently named entry on purpose. Writing `frameDemandNames(mask)`
+     * here resolved to this same member and re-entered itself, so every caller of this method
+     * overflowed the stack; a test of the free function could not see it, because the free
+     * function was never the broken part.
+     */
+    public func frameDemandNames(mask: Int64): Array<String> {
+        frameDemandNamesForCaller(mask)
+    }
 
     /**
      * One unconditional loop tick.
@@ -251,8 +260,42 @@ public class MobileWidgetRuntime {
      * An unusable stamp (regressed, frozen, or absurdly far ahead) is recorded in
      * [lastFrameStamp] rather than replaced with a plausible constant. The frame still renders: a
      * broken clock must not freeze the UI, only be visible in the receipt.
+     *
+     * This entry admits against the runtime's current surface generation. A host that submits a
+     * frame stamped with the generation it captured when the frame was scheduled should call
+     * [renderReportWithGeneration] instead, or a frame scheduled before a surface change is
+     * drawn against the surface that replaced it.
      */
     public func renderReportWithFrame(width: Float32, height: Float32, frame: FrameInfo): String {
+        renderAdmitted(width, height, frame, frameGate.surfaceGeneration())
+    }
+
+    /**
+     * Records one frame stamped with the surface generation the host captured when scheduling it.
+     *
+     * A frame is scheduled against one surface and presented against whatever surface exists when
+     * it comes due; those differ exactly when the host replaced the surface in between. Rendering
+     * such a frame would draw a correct-looking tree onto the wrong target, so the frame is
+     * refused before any product code runs — not only in a gate the render path never consulted.
+     *
+     * A rejected frame does not build, does not count, and does not advance the frame id: nothing
+     * happened, so a receipt must not be able to read it as a frame that did.
+     */
+    public func renderReportWithGeneration(
+        width: Float32, height: Float32, generation: UInt64): String {
+        renderAdmitted(width, height, ctx.frame, generation)
+    }
+
+    /** Admits a candidate generation and renders only when it is current. */
+    private func renderAdmitted(
+        width: Float32, height: Float32, frame: FrameInfo, generation: UInt64): String {
+        match (frameGate.admit(generation)) {
+            case Some(rejection) => rejectedFrameReport(rejection)
+            case None => renderFrameWithClock(width, height, frame)
+        }
+    }
+
+    private func renderFrameWithClock(width: Float32, height: Float32, frame: FrameInfo): String {
         if (width <= 0.0 || height <= 0.0) {
             return invalidViewportReport()
         }
@@ -380,6 +423,18 @@ public class MobileWidgetRuntime {
 
     private func invalidViewportReport(): String {
         "{\"protocol\":\"canghui.native-scene.v0\",\"ok\":false,\"error\":\"invalid-viewport\"}"
+    }
+
+    /**
+     * The report for a frame refused because its surface was replaced.
+     *
+     * `ok:false` with a named reason, in the same envelope a host already parses: a host that
+     * treats every response as drawable would otherwise present an empty frame and call it a
+     * dropped render rather than a refusal.
+     */
+    private func rejectedFrameReport(rejection: FrameRejection): String {
+        "{\"protocol\":\"canghui.native-scene.v0\",\"ok\":false,\"error\":\"" +
+        frameRejectionName(rejection).replace("_", "-") + "\"}"
     }
 
     private func noBodyReport(): String {

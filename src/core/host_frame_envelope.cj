@@ -240,19 +240,27 @@ public func presentFailureName(failure: PresentFailure): String {
  */
 public struct HostPresentationReceipt {
     public let identity: FrameIdentity
-    public let submitted: Bool
-    public let drawableAcquired: Bool
+    /**
+     * Whether the host submitted the frame, or `None` when it never reported.
+     *
+     * `?Bool` and not `Bool`: "the host told us it did not submit" and "the host said nothing"
+     * are different facts, and collapsing them to `false` makes a receipt unable to distinguish a
+     * reported failure from an absent report. A consumer reading `false` would investigate a host
+     * that never spoke.
+     */
+    public let submitted: ?Bool
+    public let drawableAcquired: ?Bool
     public let commandStatus: PresentCommandStatus
-    public let completed: Bool
+    public let completed: ?Bool
     public let completionTimestamp: ?UInt64
     public let failure: ?PresentFailure
 
     public init(
         identity: FrameIdentity,
-        submitted!: Bool,
-        drawableAcquired!: Bool,
+        submitted!: ?Bool,
+        drawableAcquired!: ?Bool,
         commandStatus!: PresentCommandStatus,
-        completed!: Bool,
+        completed!: ?Bool,
         completionTimestamp!: ?UInt64,
         failure!: ?PresentFailure
     ) {
@@ -268,23 +276,42 @@ public struct HostPresentationReceipt {
     /**
      * A receipt for a frame nobody reported on.
      *
-     * Every fact is `unknown`/false, including `completed`. Substituting `true` here would let a
-     * host with no telemetry claim it presented, which is exactly the false claim this type exists
-     * to prevent.
+     * Every observed fact is `None` and the command status is `Unknown`, including `completed`.
+     * Substituting `true` or `false` here would let a host with no telemetry claim it presented or
+     * claim it failed, and both are claims this type exists to prevent.
      */
     public static func unverified(identity: FrameIdentity): HostPresentationReceipt {
         HostPresentationReceipt(
             identity,
-            submitted: false,
-            drawableAcquired: false,
+            submitted: None,
+            drawableAcquired: None,
             commandStatus: PresentCommandStatus.Unknown,
-            completed: false,
+            completed: None,
             completionTimestamp: None,
             failure: None)
     }
-    /** True only when the host positively reported a completed frame. */
+
+    /**
+     * True only when the host positively reported a completed frame.
+     *
+     * The direct fact is `completed`: an unknown completion is not a presentation, and neither is
+     * a reported `false`. `submitted` is deliberately not required — a host with partial telemetry
+     * can report completion without reporting submission, and completion is the stronger claim, so
+     * demanding the weaker one as well would reject evidence that is sufficient on its own.
+     */
     public func presented(): Bool {
-        completed && commandStatus == PresentCommandStatus.Completed
+        match (completed) {
+            case Some(value) => value && commandStatus == PresentCommandStatus.Completed
+            case None => false
+        }
+    }
+
+    /** `yes` / `no` / `unknown`, so an absent observation cannot read as a reported `no`. */
+    private static func observed(value: ?Bool): String {
+        match (value) {
+            case Some(flag) => if (flag) { "yes" } else { "no" }
+            case None => "unknown"
+        }
     }
 
     public func describe(): String {
@@ -297,10 +324,10 @@ public struct HostPresentationReceipt {
             case None => "unverified"
         }
         identity.describe() +
-        " submitted=" + (if (submitted) { "yes" } else { "no" }) +
-        " drawable=" + (if (drawableAcquired) { "yes" } else { "no" }) +
+        " submitted=" + HostPresentationReceipt.observed(submitted) +
+        " drawable=" + HostPresentationReceipt.observed(drawableAcquired) +
         " command_status=" + presentCommandStatusName(commandStatus) +
-        " completed=" + (if (completed) { "yes" } else { "no" }) +
+        " completed=" + HostPresentationReceipt.observed(completed) +
         " presentation=" + (if (presented()) { "yes" } else { "no" }) +
         " completed_at=" + completion +
         " failure=" + fault
