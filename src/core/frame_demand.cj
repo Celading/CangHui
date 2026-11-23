@@ -119,6 +119,20 @@ public func frameDemandNames(mask: Int64): Array<String> {
 }
 
 /**
+ * The same decoding, under a name a method can delegate to.
+ *
+ * A method that forwards to `frameDemandNames(mask)` resolves to itself, not to the free
+ * function above: within a class body an unqualified call finds the member first, and the
+ * member is the one making the call. That produced unbounded recursion for every caller of
+ * `MobileWidgetRuntime.frameDemandNames`, while a test of this free function stayed green
+ * because the free function was never the broken part. Delegating through a differently named
+ * entry makes the target unambiguous at the call site.
+ */
+func frameDemandNamesForCaller(mask: Int64): Array<String> {
+    frameDemandNames(mask)
+}
+
+/**
  * Accumulates the reasons given during one frame.
  *
  * Deliberately not a set of flags that persist: the question is "why is the *next* frame wanted",

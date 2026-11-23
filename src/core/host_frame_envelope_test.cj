@@ -102,11 +102,15 @@ func successfulRenderIsNotAPresentedFrame(): Unit {
     @Expect(report.contains("\"ok\":true"))
     let receipt = runtime.lastPresentationReceipt()
     @Expect(!receipt.presented())
-    @Expect(!receipt.completed)
-    @Expect(!receipt.submitted)
+    // Unknown, not false: "the host never reported" and "the host reported no" are different
+    // facts, and a `Bool` collapsed them into the same one.
+    @Expect(receipt.completed.isNone())
+    @Expect(receipt.submitted.isNone())
+    @Expect(receipt.drawableAcquired.isNone())
     @Expect(receipt.commandStatus == PresentCommandStatus.Unknown)
     @Expect(receipt.describe().contains("presentation=no"))
     @Expect(receipt.describe().contains("command_status=unknown"))
+    @Expect(receipt.describe().contains("completed=unknown"))
 }
 
 @Test
@@ -114,10 +118,10 @@ func onlyAPositiveHostReportCountsAsPresented(): Unit {
     let identity = FrameIdentity(9, 2)
     let verified = HostPresentationReceipt(
         identity,
-        submitted: true,
-        drawableAcquired: true,
+        submitted: Some(true),
+        drawableAcquired: Some(true),
         commandStatus: PresentCommandStatus.Completed,
-        completed: true,
+        completed: Some(true),
         completionTimestamp: Some(UInt64(1234)),
         failure: None)
     @Expect(verified.presented())
@@ -125,10 +129,10 @@ func onlyAPositiveHostReportCountsAsPresented(): Unit {
     // Completed but the command buffer failed: not presented.
     let contradiction = HostPresentationReceipt(
         identity,
-        submitted: true,
-        drawableAcquired: true,
+        submitted: Some(true),
+        drawableAcquired: Some(true),
         commandStatus: PresentCommandStatus.Failed,
-        completed: true,
+        completed: Some(true),
         completionTimestamp: None,
         failure: Some(PresentFailure.CommandBufferRejected))
     @Expect(!contradiction.presented())
@@ -142,8 +146,9 @@ func unverifiedReceiptInventsNothing(): Unit {
     @Expect(receipt.completionTimestamp.isNone())
     @Expect(receipt.failure.isNone())
     // Not even `completed` may be guessed: substituting true lets a host without telemetry claim
-    // it presented.
-    @Expect(!receipt.completed)
+    // it presented, and substituting false makes an absent report read as a reported failure.
+    @Expect(receipt.completed.isNone())
+    @Expect(receipt.submitted.isNone())
 }
 
 @Test
