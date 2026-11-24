@@ -231,6 +231,75 @@ public func kitDensityName(value: ControlDensity): String {
     }
 }
 
+/**
+ * The button layout a control actually uses, given its context.
+ *
+ * Precedence, highest first:
+ *
+ * 1. `theme.components.buttonLayout`, when the product installed a recipe that is not the built-in
+ *    default. A product that wrote that line made a decision, and a scope default must not outrank
+ *    an explicit one.
+ * 2. The kit scope's density, when a `KitScope` is in force and names a density other than
+ *    `Comfortable`.
+ * 3. The theme value as-is, which for every theme built by `Theme.light()`/`Theme.dark()` is
+ *    `ButtonLayoutStyle()` — the same recipe `Comfortable` resolves to.
+ *
+ * The middle rule is why this function exists: before it, `ctx.kit()` had no production reader at
+ * all, so a `KitScope(density: Touch)` changed a value nothing consulted and every button stayed
+ * at 38.
+ *
+ * Comparing against the built-in recipe is what makes an explicit product recipe distinguishable
+ * without turning `ComponentTheme.buttonLayout` into an optional — a change that would have altered
+ * the meaning of eight existing readers to solve a problem none of them has.
+ *
+ * The cost of that choice, stated so nobody rediscovers it as a bug: a product that installs
+ * `ButtonLayoutStyle()` — literally the default values — is indistinguishable from one that never
+ * mentioned the field, so a scope's density overrides it. The two readings differ only in intent,
+ * never in geometry at the same density, and `aReinstalledDefaultRecipeIsIndistinguishableFromNoRecipe`
+ * pins the behaviour rather than leaving it to be inferred.
+ */
+public func resolvedButtonLayout(ctx: UiContext): ButtonLayoutStyle {
+    let fromTheme = ctx.theme.components.buttonLayout
+    let fromScope = ctx.kit().density
+    if (kitDensityName(fromScope) == "comfortable") {
+        // Either no scope, or a scope asking for the default: the theme value stands.
+        return fromTheme
+    }
+    if (buttonLayoutIsBuiltInDefault(fromTheme)) {
+        return fromScope.buttonLayout()
+    }
+    // The product installed its own recipe; a scope default does not override it.
+    fromTheme
+}
+
+/**
+ * True when a layout is exactly the built-in default recipe.
+ *
+ * Field by field rather than by identity, because `ButtonLayoutStyle` is a struct. A product that
+ * re-installed the identical recipe produces the identical value, so this returns true for it —
+ * the function cannot tell the two apart, and neither can anything built on it. That is the known
+ * limitation documented on `resolvedButtonLayout`.
+ */
+private func buttonLayoutIsBuiltInDefault(value: ButtonLayoutStyle): Bool {
+    let baseline = ButtonLayoutStyle()
+    value.minWidth == baseline.minWidth &&
+    value.minHeight == baseline.minHeight &&
+    value.iconOnlySize == baseline.iconOnlySize &&
+    insetsMatch(value.contentPadding, baseline.contentPadding) &&
+    insetsMatch(value.iconOnlyPadding, baseline.iconOnlyPadding)
+}
+
+/** `LengthInsets` and `Length` carry no equality operator, so the edges are compared directly. */
+private func insetsMatch(left: LengthInsets, right: LengthInsets): Bool {
+    edgeMatches(left.top, right.top) && edgeMatches(left.right, right.right) &&
+    edgeMatches(left.bottom, right.bottom) && edgeMatches(left.left, right.left)
+}
+
+/** Neither `Length` nor `LengthUnit` carries an equality operator; compare value and symbol. */
+private func edgeMatches(left: Length, right: Length): Bool {
+    left.value == right.value && left.unit.symbol() == right.unit.symbol()
+}
+
 private func normalizeKitRadius(value: ?Float32): ?Float32 {
     match (value) {
         case Some(radius) => Some(max(0.0, radius))

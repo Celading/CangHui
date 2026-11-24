@@ -349,7 +349,7 @@ public class IconButton <: Widget {
     }
 
     public func measure(ctx: UiContext, available: Size): Size {
-        let layoutStyle = ctx.theme.components.buttonLayout
+        let layoutStyle = resolvedButtonLayout(ctx)
         let contentPadding = ctx.resolve(match (contentPaddingOverride) {
             case Some(value) => value
             case None => layoutStyle.contentPadding
@@ -446,7 +446,7 @@ public class IconButton <: Widget {
         let extent = max(1.0, ctx.resolve(iconExtent))
         let padding = match (contentPaddingOverride) {
             case Some(value) => value
-            case None => ctx.theme.components.buttonLayout.contentPadding
+            case None => resolvedButtonLayout(ctx).contentPadding
         }
         match (labelText) {
             case Some(_) => Rect(
