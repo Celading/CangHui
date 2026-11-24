@@ -204,7 +204,7 @@ public class Button <: Widget {
     }
 
     public func measure(ctx: UiContext, available: Size): Size {
-        let layoutStyle = ctx.theme.components.buttonLayout
+        let layoutStyle = resolvedButtonLayout(ctx)
         let insets = ctx.resolve(match (contentPaddingOverride) {
             case Some(value) => value
             case None => layoutStyle.contentPadding
@@ -236,7 +236,7 @@ public class Button <: Widget {
         match (child) {
             case Some(value) => value.layout(ctx, frame.inset(ctx.resolve(match (contentPaddingOverride) {
                 case Some(padding) => padding
-                case None => ctx.theme.components.buttonLayout.contentPadding
+                case None => resolvedButtonLayout(ctx).contentPadding
             })))
             case None => ()
         }
