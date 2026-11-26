@@ -709,6 +709,12 @@ public import chui.core.FrameIdentity
 public import chui.core.FrameExtent
 public import chui.core.FrameRejection
 public import chui.core.frameRejectionName
+public import chui.core.FrameFieldState
+public import chui.core.FrameDuration
+public import chui.core.FrameRecordOrigin
+public import chui.core.FrameTimings
+public import chui.core.FrameDeadlineResult
+public import chui.core.FrameRecord
 public import chui.core.HostFrameEnvelope
 public import chui.core.HostFrameGate
 public import chui.core.PresentCommandStatus
