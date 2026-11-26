@@ -4,10 +4,45 @@ import chui.{BoundedMailbox, ExternalFramePlane, ExternalFrameSnapshot, InputCoo
     InputTransform, PointerDeviceKind, PointerEvent, PointerInputBridge,
     PointerNormalizationDisposition, PointerNormalizationReceipt, PointerPhase,
     Rect, Renderer, SymbolPainter, TextAreaVisualLine, UiEvent, WindowMetrics,
+    FrameClockDefect, FrameClockSource, FrameDeadlineResult, FrameDuration, FrameIdentity,
+    FrameRecord, FrameRejection, FrameTimings,
     normalizePointerEvent, pointerEventToLegacyUiEvent}
 
 func require(condition: Bool, message: String): Unit {
     if (!condition) { throw IllegalStateException(message) }
+}
+
+func verifyFrameRecordFacade(): Unit {
+    let timings = FrameTimings(
+        build: FrameDuration.measured(nanos: 100),
+        layout: FrameDuration.measured(nanos: 200),
+        event: FrameDuration.measured(nanos: 50),
+        begin: FrameDuration.measured(nanos: 30),
+        tree: FrameDuration.measured(nanos: 2500),
+        resolve: FrameDuration.measured(nanos: 400),
+        present: FrameDuration.measured(nanos: 500),
+        commandSubmission: FrameDuration.unmeasured(),
+        gpuCompletion: FrameDuration.unmeasured())
+    let record = FrameRecord(
+        identity: FrameIdentity(7, 2),
+        timings: timings,
+        hostTimestampMs: Some(1000),
+        targetTimestampMs: Some(1016),
+        refreshRate: Some(60),
+        deadline: FrameDeadlineResult.Met,
+        demandMask: 0,
+        backend: "fixture",
+        displayScale: 2.0,
+        supersample: 1.0,
+        rejection: Option<FrameRejection>.None,
+        clockSource: FrameClockSource.Host,
+        clockDefect: Option<FrameClockDefect>.None)
+    let line = record.describe()
+    require(line.contains("protocol=canghui.frame.record.v1"), "frame record protocol export")
+    require(line.contains("frame_id=7") && line.contains("surface_generation=2"),
+        "frame record identity export")
+    require(line.contains("command_submit=unverified") && line.contains("gpu_complete=unverified"),
+        "frame record missing host phases stay unverified")
 }
 
 private class FrameProvider <: ExternalFramePlane {
