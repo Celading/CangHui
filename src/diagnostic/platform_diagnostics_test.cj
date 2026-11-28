@@ -60,13 +60,34 @@ func aReceiptNeverCarriesAStableDeviceIdentifier(): Unit {
 
 @Test
 func anAbsolutePathCannotReachAReceiptField(): Unit {
-    // Fields are short labels, not paths. A path in a diagnostic is an internal-topology leak.
-    let receipt = aCapableHost()
-    // Assembled rather than written literally: a test that spells a host path puts one in the
-    // public source it is trying to protect.
+    // Fields are short labels, not paths. The earlier version of this test asserted the absence of
+    // a path in a fixture that never contained one, so it passed no matter what the code did — the
+    // same vacuous shape this suite is supposed to catch. It now puts a path in a field that is
+    // not the error tail and requires the receipt to cut it.
     let slash = "/"
-    @Expect(!receipt.describe().contains(slash + "Us" + "ers" + slash))
-    @Expect(!receipt.describe().contains(slash + "ho" + "me" + slash))
+    let path = slash + "Us" + "ers" + slash + "alice" + slash + "secret-renderer"
+    let leaky = GuardKitPlatformDiagnostics(
+        family: PlatformFamily.Linux,
+        version: "6.1",
+        deviceClass: path,
+        architecture: "aarch64",
+        abi: "cjnative",
+        packageVersion: "26.0.0",
+        releaseVersion: "26.0.0-preview",
+        buildProfile: "debug",
+        backend: path,
+        lifecycle: PlatformLifecycleState.Ready,
+        viewportWidth: 800,
+        viewportHeight: 600,
+        displayScale: 1.0,
+        orientation: PlatformOrientation.Landscape,
+        lastError: None)
+    let line = leaky.describe()
+    @Expect(!line.contains(slash + "Us" + "ers" + slash))
+    @Expect(!line.contains("alice"))
+    @Expect(!line.contains("secret-renderer"))
+    // The field still reports something rather than silently disappearing.
+    @Expect(line.contains("backend=[redacted-path]"))
 }
 
 @Test

@@ -315,9 +315,16 @@ public struct GuardKitPlatformDiagnostics {
     }
 }
 
+/**
+ * Renders one receipt field.
+ *
+ * Every field goes through the same bound as the error tail. A field is a short label, but nothing
+ * in the type stops a caller from putting a path in it, and a receipt that is safe only when the
+ * caller is careful is not safe. An empty field reads as `unavailable` rather than as an empty gap.
+ */
 private func field(value: String): String {
     if (value.isEmpty()) { return "unavailable" }
-    value
+    boundDiagnosticText(value, MAX_DIAGNOSTIC_ERROR)
 }
 
 private func errorField(value: ?String): String {

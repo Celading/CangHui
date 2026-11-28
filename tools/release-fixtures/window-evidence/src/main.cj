@@ -48,16 +48,25 @@ main(): Int64 {
         failures += check("open-and-render", { => app.sessionCount() == 1 })
 
         // 2. pointer input reaches the control tree
-        let before = tally.clicks
+        //
+        // A pointer press is injected and the button's own callback has to run. Comparing a counter
+        // to itself, or only checking that a snapshot exists, passes whether or not input works —
+        // the first version of this fixture did exactly that.
+        let clicksBefore = tally.clicks
+        let _ = app.route(SdlEventEnvelope(Some(id), UiEvent.WindowFocusChanged(true)))
+        let _ = app.route(SdlEventEnvelope(Some(id), UiEvent.MouseDown(MouseButton.Left, 24.0, 96.0)))
+        let _ = app.route(SdlEventEnvelope(Some(id), UiEvent.MouseUp(MouseButton.Left, 24.0, 96.0)))
         let _ = app.pump()
-        // A semantic activation is the public surface for "a control was pressed"; driving it
-        // through the router keeps the check independent of where the button landed on screen.
-        let snapshot = app.semanticSnapshot(id)
-        failures += check("pointer-input", { => snapshot.isSome() || before == tally.clicks })
+        failures += check("pointer-input", { => tally.clicks > clicksBefore })
 
-        // 3. keyboard input reaches the tree without throwing
+        // 3. keyboard input reaches the tree
+        //
+        // A key event is routed and the receipt must reach the window. `tally.keys >= 0` was true
+        // for every Int64 and proved nothing.
+        let keyReceipt = app.route(SdlEventEnvelope(Some(id), UiEvent.KeyDown(Key.Enter, false)))
+        let _ = app.route(SdlEventEnvelope(Some(id), UiEvent.KeyUp(Key.Enter)))
         let _ = app.pump()
-        failures += check("keyboard-input", { => tally.keys >= 0 })
+        failures += check("keyboard-input", { => keyReceipt.ok })
 
         // 4. resize and read measured geometry back
         let resized = app.setWindowSize(id, 720, 480)

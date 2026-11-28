@@ -91,7 +91,9 @@ func anOversizedRecordingIsRejectedBeforeItIsReplayed(): Unit {
         frameId: UInt64(1), surfaceGeneration: UInt64(0),
         viewportWidth: 100, viewportHeight: 100, displayScale: 1.0, backend: "metal",
         commands: many.toArray())
-    let verdict = recording.acceptsSize()
+    // Asserted through the replay entry point, not the size helper: a bound that only holds when
+    // the caller remembers to ask is not enforced.
+    let verdict = recording.acceptsReplay(frameId: UInt64(1), surfaceGeneration: UInt64(0))
     @Expect(verdict.reason(), "too-many-commands")
 }
 
@@ -148,4 +150,34 @@ func textIsRecordedAsATokenNotAsTheUsersWords(): Unit {
     // The same text yields the same token, so a replay can still prove the field did not change.
     @Expect(textFieldToken("secret plans"), token)
     @Expect(textFieldToken("secret planz") != token)
+}
+
+@Test
+func anUnsafePayloadIsRefusedByTheReplayEntryPointNotJustByTheHelper(): Unit {
+    // Same reasoning as the size bound: the helper existing is not the guarantee. The recorded
+    // command carries a pointer shape, and replay admission has to refuse it.
+    let hex = "0x" + "7ffee3a2b1c0"
+    let recording = CommandRecording(
+        protocolVersion: COMMAND_RECORDING_PROTOCOL_VERSION,
+        frameId: UInt64(1), surfaceGeneration: UInt64(0),
+        viewportWidth: 100, viewportHeight: 100, displayScale: 1.0, backend: "metal",
+        commands: [DrawIrCommand("paint.fill", "", data: "\"ptr\":\"${hex}\"")])
+    let verdict = recording.acceptsReplay(frameId: UInt64(1), surfaceGeneration: UInt64(0))
+    @Expect(verdict.reason(), "unsafe-payload")
+}
+
+@Test
+func aPathShapedBackendIsRedactedInTheRecordingLine(): Unit {
+    // The envelope's backend field bypassed the payload filter, which is the same leak the platform
+    // receipt had. A recording is a file that may be attached to a bug report.
+    let slash = "/"
+    let path = slash + "Us" + "ers" + slash + "alice" + slash + "renderer"
+    let recording = CommandRecording(
+        protocolVersion: COMMAND_RECORDING_PROTOCOL_VERSION,
+        frameId: UInt64(1), surfaceGeneration: UInt64(0),
+        viewportWidth: 100, viewportHeight: 100, displayScale: 1.0, backend: path,
+        commands: [])
+    let line = recording.describe()
+    @Expect(!line.contains(slash + "Us" + "ers" + slash))
+    @Expect(!line.contains("alice"))
 }

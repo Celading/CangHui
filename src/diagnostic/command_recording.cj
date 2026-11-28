@@ -89,9 +89,19 @@ public class CommandRecording {
         ReplayDecision.Accepted
     }
 
-    /** True only when the recording belongs to the frame being replayed. */
+    /**
+     * Admits or refuses a replay for one frame.
+     *
+     * Deliberately a single call: the size and protocol checks used to be separate methods, which
+     * meant a caller that only asked "does the frame match" skipped them. Every reason a recording
+     * cannot be replayed is answered here, so there is no partial admission to forget.
+     */
     public func acceptsReplay(frameId!: UInt64, surfaceGeneration!: UInt64): ReplayDecision {
         match (acceptsProtocol()) {
+            case ReplayDecision.Rejected(reason) => return ReplayDecision.Rejected(reason)
+            case ReplayDecision.Accepted => ()
+        }
+        match (acceptsSize()) {
             case ReplayDecision.Rejected(reason) => return ReplayDecision.Rejected(reason)
             case ReplayDecision.Accepted => ()
         }
@@ -142,7 +152,7 @@ public class CommandRecording {
             "|surface=" + surfaceGeneration.toString() +
             "|viewport=" + viewportWidth.toString() + "x" + viewportHeight.toString() +
             "|scale=" + displayScale.toString() +
-            "|backend=" + backend +
+            "|backend=" + (if (commandRecordingFieldIsSafe(backend)) { backend } else { "[redacted]" }) +
             "|count=" + Int64(commands.size).toString() +
             "|commands="
         var first = true
