@@ -48,7 +48,12 @@ func sourceSdkFields(text: String, revision: String, cliVersion: String, target:
         (paired && (fields["sourceCommit"] != revision || fields["cuicVersion"] != cliVersion))) {
         throw CuicError("source SDK/CUIC identity mismatch; use the CUIC shipped in this SDK")
     }
-    if (fields["compilerVersion"] != "1.1.3") { throw CuicError("unsupported source SDK compiler ABI") }
+    // The SDK records the compiler it was cut with. That is a floor, not an
+    // identity: a newer compiler builds it fine, and demanding the exact
+    // version made every toolchain bump require re-cutting the SDK.
+    if (!sourceSdkCompilerAtLeast(fields["compilerVersion"], SOURCE_SDK_COMPILER_FLOOR)) {
+        throw CuicError("unsupported source SDK compiler ABI")
+    }
     for (key in ["frameworkVersion", "kitVersion", "cuicVersion"]) {
         let _ = sourceSdkVersionParts(fields[key], 3)
     }

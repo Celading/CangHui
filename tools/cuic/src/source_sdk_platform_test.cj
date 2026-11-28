@@ -75,7 +75,10 @@ func sourceSdkLinuxCompilerAndLibcChecksRejectAmbiguousVersionOrTarget(): Unit {
     let output = "Cangjie Compiler: 1.1.3 (cjnative)\nTarget: aarch64-unknown-linux-gnu\n"
     @Expect(sourceSdkCompilerMatches(output, target: "linux-arm64"))
     @Expect(!sourceSdkCompilerMatches(output, target: "macos-arm64"))
-    @Expect(!sourceSdkCompilerMatches(output.replace("1.1.3", "1.1.30"), target: "linux-arm64"))
+    // 1.1.30 parses as 1.1.30 (not a prefix of 1.1.3), so it clears the floor.
+    @Expect(sourceSdkCompilerMatches(output.replace("1.1.3", "1.1.30"), target: "linux-arm64"))
+    // Below the floor stays rejected.
+    @Expect(!sourceSdkCompilerMatches(output.replace("1.1.3", "1.1.2"), target: "linux-arm64"))
     @Expect(sourceSdkCompilerMatches(output.replace("aarch64", "x86_64"), target: "linux-x86_64"))
     @Expect(sourceSdkLibcMatches("glibc 2.41\n", "2.38"))
     @Expect(sourceSdkLibcMatches("glibc 2.38", "2.38.0"))

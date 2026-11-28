@@ -14,11 +14,73 @@ func readSourceSdkText(path: String, limit: Int64): String {
     String.fromUtf8(bytes)
 }
 
+/**
+ * Whether the compiler behind `output` can build this source SDK.
+ *
+ * The SDK records the compiler it was assembled with, and that was compared
+ * for exact equality. A newer compiler is a supported host for an older SDK —
+ * refusing it forced every SDK bump to be re-cut even when nothing in the
+ * framework needed the older toolchain. The floor still has to hold, so a
+ * version below the recorded one is rejected.
+ */
 func sourceSdkCompilerMatches(output: String, target!: String = "macos-arm64"): Bool {
     let lines = trimAscii(output).split("\n")
     let triple = sourceSdkTargetTriple(target)
-    !triple.isEmpty() && lines.size == 2 && trimAscii(lines[0]) == "Cangjie Compiler: 1.1.3 (cjnative)" &&
-        trimAscii(lines[1]) == "Target: " + triple
+    if (triple.isEmpty() || lines.size != 2 || trimAscii(lines[1]) != "Target: " + triple) {
+        return false
+    }
+    let prefix = "Cangjie Compiler: "
+    let first = trimAscii(lines[0])
+    if (!startsWithText(first, prefix)) { return false }
+    let rest = substringFrom(first, prefix.size)
+    let separator = indexOfText(rest, " ")
+    if (separator < 0) { return false }
+    let version = substringTo(rest, separator)
+    let flavor = substringFrom(rest, separator + 1)
+    if (flavor != "(cjnative)") { return false }
+    return sourceSdkCompilerAtLeast(version, SOURCE_SDK_COMPILER_FLOOR)
+}
+
+/**
+ * Compares dotted numeric versions, ignoring a trailing pre-release suffix.
+ *
+ * `sourceSdkVersionParts` refuses suffixes on purpose (metadata fields must be
+ * plain), but a compiler banner can read `1.2.0-beta.1`, which is still a
+ * valid host for the floor. Numeric core only; anything unparseable fails
+ * closed.
+ */
+func sourceSdkCompilerAtLeast(actual: String, floor: String): Bool {
+    let actualCore = compilerNumericCore(actual)
+    let floorCore = compilerNumericCore(floor)
+    if (actualCore.isEmpty() || floorCore.isEmpty()) { return false }
+    let a = try { sourceSdkVersionParts(actualCore, 1) } catch (_: Exception) { return false }
+    let b = try { sourceSdkVersionParts(floorCore, 1) } catch (_: Exception) { return false }
+    for (i in 0..max(a.size, b.size)) {
+        let av = if (i < a.size) { a[i] } else { 0 }
+        let bv = if (i < b.size) { b[i] } else { 0 }
+        if (av > bv) { return true }
+        if (av < bv) { return false }
+    }
+    true
+}
+
+/** Leading `d.d.d` of a version string, stopping at any non-numeric tail. */
+private func compilerNumericCore(value: String): String {
+    var end: Int64 = 0
+    let runes = value.toRuneArray()
+    for (r in runes) {
+        if ((r >= r'0' && r <= r'9') || r == r'.') {
+            end += 1
+        } else {
+            break
+        }
+    }
+    if (end == 0) { return "" }
+    var core = String(runes[0..end])
+    while (core.endsWith(".")) {
+        core = substringTo(core, core.size - 1)
+    }
+    core
 }
 
 func sourceSdkVersionParts(value: String, minimumParts: Int64): Array<Int64> {

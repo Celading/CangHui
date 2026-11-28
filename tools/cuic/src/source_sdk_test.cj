@@ -22,10 +22,18 @@ func sourceSdkRejectsDirectoryPayloadBeforeHashingOrCoverageChecks(): Unit {
 }
 
 @Test
-func sourceSdkCompilerGateRejectsVersionPrefixAndWrongTarget(): Unit {
+func sourceSdkCompilerGateRejectsOldVersionsAndWrongTarget(): Unit {
     @Expect(sourceSdkCompilerMatches("Cangjie Compiler: 1.1.3 (cjnative)\nTarget: aarch64-apple-darwin\n"))
-    for (output in ["Cangjie Compiler: 1.1.30 (cjnative)\nTarget: aarch64-apple-darwin",
-        "Cangjie Compiler: 1.1.3-beta (cjnative)\nTarget: aarch64-apple-darwin",
+    // Newer compilers build an older SDK; the recorded version is a floor.
+    // A pre-release suffix is ignored, so `1.1.3-beta` counts as 1.1.3.
+    for (newer in ["Cangjie Compiler: 1.2.0 (cjnative)\nTarget: aarch64-apple-darwin",
+        "Cangjie Compiler: 1.1.30 (cjnative)\nTarget: aarch64-apple-darwin",
+        "Cangjie Compiler: 2.0.0 (cjnative)\nTarget: aarch64-apple-darwin",
+        "Cangjie Compiler: 1.1.3-beta (cjnative)\nTarget: aarch64-apple-darwin"]) {
+        @Expect(sourceSdkCompilerMatches(newer))
+    }
+    for (output in ["Cangjie Compiler: 1.1.2 (cjnative)\nTarget: aarch64-apple-darwin",
+        "Cangjie Compiler: 1.0.9 (cjnative)\nTarget: aarch64-apple-darwin",
         "Cangjie Compiler: 1.1.3 (cjnative)\nTarget: x86_64-apple-darwin",
         "warning Cangjie Compiler: 1.1.3 (cjnative)\nTarget: aarch64-apple-darwin", ""]) {
         @Expect(!sourceSdkCompilerMatches(output))
