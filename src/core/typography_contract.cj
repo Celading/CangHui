@@ -323,3 +323,188 @@ public func writingModeStatus(mode: WritingMode): FontFeatureStatus {
         case VerticalRl => FontFeatureStatus.Unsupported
     }
 }
+
+/**
+ * One variable-font axis a caller may ask for.
+ *
+ * Separate from `FontFeature` on purpose: a feature is a switch the font either has or does not,
+ * while an axis is a continuous value a variable font interpolates. Collapsing the two would make
+ * "give me weight 620" indistinguishable from "turn ligatures on", and the failure modes differ —
+ * a missing feature is a no-op, an out-of-range axis value is a request the renderer must reject
+ * rather than clamp silently.
+ */
+public enum FontAxis <: Equatable<FontAxis> {
+    /** Stroke weight; the axis most fonts expose first. */
+    | Weight
+    /** Optical size: how bold the design looks at a given point size. */
+    | OpticalSize
+    /** Glyph width, narrower to wider. */
+    | Width
+    /** Baseline slant. */
+    | Slant
+    /** Letterform design, italic to upright. */
+    | Italic
+
+    /** The four-character axis tag as it appears in a font's `fvar` table. */
+    public func tag(): String {
+        match (this) {
+            case Weight => "wght"
+            case OpticalSize => "opsz"
+            case Width => "wdth"
+            case Slant => "slnt"
+            case Italic => "ital"
+        }
+    }
+
+    public operator func ==(other: FontAxis): Bool { this.tag() == other.tag() }
+
+    public operator func !=(other: FontAxis): Bool { !(this == other) }
+}
+
+/** What happened to one requested axis. */
+public enum FontAxisStatus <: Equatable<FontAxisStatus> {
+    /** The backend applied the value. */
+    | Applied
+    /** The backend implements axes, but this font does not have this one. */
+    | Unavailable
+    /** The backend cannot apply axes at all. */
+    | Unsupported
+
+    public func name(): String {
+        match (this) {
+            case Applied => "applied"
+            case Unavailable => "unavailable"
+            case Unsupported => "unsupported"
+        }
+    }
+
+    public operator func ==(other: FontAxisStatus): Bool { this.name() == other.name() }
+
+    public operator func !=(other: FontAxisStatus): Bool { !(this == other) }
+}
+
+/**
+ * One axis and the value asked for it.
+ *
+ * The value is a plain number because axis ranges are font-specific: weight runs 100–900 on most
+ * text families and 0–1000 on some display faces, so a typed `Weight` scale would have to guess a
+ * range the font itself defines. Validation therefore belongs to the renderer, which is the only
+ * layer that can read the axis bounds.
+ */
+public struct FontVariation {
+    public let axis: FontAxis
+    public let value: Float32
+
+    public init(axis: FontAxis, value: Float32) {
+        this.axis = axis
+        this.value = value
+    }
+
+    /** True when the value is a finite number a font could interpolate. */
+    public func hasUsableValue(): Bool {
+        // NaN fails every comparison, so this is also the NaN check.
+        value == value && value > -Float32.Max && value < Float32.Max
+    }
+
+    public func describe(): String {
+        axis.tag() + "=" + value.toString()
+    }
+}
+
+/**
+ * A set of requested variable-font axes.
+ *
+ * Every axis resolves to `Unsupported` today: the text backend creates text runs through the
+ * platform TTF surface and never sets a variation axis. Reporting that plainly is the whole point —
+ * a caller asking for weight 620 learns the value was not applied instead of shipping a screen
+ * whose headings silently kept their default weight.
+ */
+public class FontVariationSet {
+    private let requested = ArrayList<FontVariation>()
+
+    /**
+     * Keeps the first value given for each axis.
+     *
+     * A repeated axis is ambiguous — two values for `wght` have no defined order of application —
+     * so the earlier request wins rather than letting call order decide silently.
+     */
+    public init(variations!: Array<FontVariation> = Array<FontVariation>()) {
+        for (variation in variations) {
+            if (!contains(variation.axis)) { requested.add(variation) }
+        }
+    }
+
+    public func contains(axis: FontAxis): Bool {
+        for (existing in requested) {
+            if (existing.axis == axis) { return true }
+        }
+        false
+    }
+
+    public func count(): Int64 { requested.size }
+
+    public func requestedVariations(): Array<FontVariation> { requested.toArray() }
+
+    /** The value asked for one axis, or `None` when it was not requested. */
+    public func requestedValue(axis: FontAxis): ?Float32 {
+        for (existing in requested) {
+            if (existing.axis == axis) { return Some(existing.value) }
+        }
+        None
+    }
+
+    /**
+     * Status of one axis.
+     *
+     * A `FontVariation` carrying a value no font could use is `Unavailable` rather than
+     * `Unsupported`: the request was malformed, and reporting "the backend cannot do axes" would
+     * hide a caller error behind a platform limitation.
+     */
+    public func status(axis: FontAxis): FontAxisStatus {
+        for (existing in requested) {
+            if (existing.axis == axis) {
+                if (!existing.hasUsableValue()) { return FontAxisStatus.Unavailable }
+                return fontAxisStatus(axis)
+            }
+        }
+        fontAxisStatus(axis)
+    }
+
+    /** True only when every requested axis was actually applied. */
+    public func allApplied(): Bool {
+        for (variation in requested) {
+            if (status(variation.axis) != FontAxisStatus.Applied) { return false }
+        }
+        true
+    }
+
+    /** Stable single line naming each requested axis, its value, and its status. */
+    public func describe(): String {
+        if (requested.isEmpty()) { return "variations=none" }
+        var out = "variations="
+        var first = true
+        for (variation in requested) {
+            if (!first) { out += "," }
+            out += variation.describe() + ":" + status(variation.axis).name()
+            first = false
+        }
+        out
+    }
+}
+
+/**
+ * Whether the current text backend can apply one axis.
+ *
+ * Every axis is `Unsupported`: the backend builds text through `TTF_CreateText` and
+ * `TTF_SetTextString` and exposes no variation-axis entry point. When a backend gains axis support
+ * this function is the single place that changes, so callers keep asking the same question.
+ */
+public func fontAxisStatus(axis: FontAxis): FontAxisStatus {
+    match (axis) {
+        case Weight => FontAxisStatus.Unsupported
+        case OpticalSize => FontAxisStatus.Unsupported
+        case Width => FontAxisStatus.Unsupported
+        case Slant => FontAxisStatus.Unsupported
+        case Italic => FontAxisStatus.Unsupported
+    }
+}

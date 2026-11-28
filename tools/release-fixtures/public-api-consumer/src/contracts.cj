@@ -6,6 +6,8 @@ import chui.{BoundedMailbox, ExternalFramePlane, ExternalFrameSnapshot, InputCoo
     Rect, Renderer, SymbolPainter, TextAreaVisualLine, UiEvent, WindowMetrics,
     FrameClockDefect, FrameClockSource, FrameDeadlineResult, FrameDuration, FrameIdentity,
     FrameRecord, FrameRejection, FrameTimings,
+    FontAxis, FontAxisStatus, FontFeatureSet, FontFeature, FontVariation, FontVariationSet,
+    fontAxisStatus,
     normalizePointerEvent, pointerEventToLegacyUiEvent}
 
 func require(condition: Bool, message: String): Unit {
@@ -110,4 +112,40 @@ func verifyFacadeContracts(): Unit {
     require(plane.pause(), "external pause")
     plane.close()
     require(plane.snapshot().isNone(), "external close")
+}
+
+/*
+ * Variable-font axes reached through the public facade.
+ *
+ * The point of this fixture is not that axes work — this backend has no axis entry point — but that
+ * a consumer can ask the question, get a definite answer, and cannot mistake that answer for
+ * success. A facade that exported `FontVariation` without `fontAxisStatus` would let a product
+ * read "requested" as "applied".
+ */
+func verifyFontVariationsFacade(): Unit {
+    let items: Array<FontVariation> = [
+        FontVariation(FontAxis.Weight, 620.0),
+        FontVariation(FontAxis.OpticalSize, 17.0),
+    ]
+    let set = FontVariationSet(variations: items)
+    require(set.count() == 2, "two distinct axes")
+    require(set.requestedValue(FontAxis.Weight).getOrThrow() == 620.0, "axis value round-trips")
+    require(set.requestedValue(FontAxis.Width).isNone(), "unrequested axis has no value")
+    require(!set.allApplied(), "this backend applies no axis")
+    require(set.status(FontAxis.Weight) == FontAxisStatus.Unsupported, "weight reported honestly")
+    require(fontAxisStatus(FontAxis.Italic) == FontAxisStatus.Unsupported, "unrequested axis still answers")
+    require(set.describe().startsWith("variations="), "stable spelling")
+
+    // A malformed value is a caller error, distinguishable from a backend limit.
+    let malformed = FontVariationSet(variations: [FontVariation(FontAxis.Weight, Float32.NaN)])
+    require(malformed.status(FontAxis.Weight) == FontAxisStatus.Unavailable, "malformed is not unsupported")
+
+    // Features and axes remain independent namespaces.
+    let features = FontFeatureSet(features: [FontFeature.Kerning])
+    require(features.describe().startsWith("features="), "feature spelling unchanged")
+    require(!variationsOverlapFeatures(set, features), "axes and features do not merge")
+}
+
+private func variationsOverlapFeatures(variations: FontVariationSet, features: FontFeatureSet): Bool {
+    variations.describe() == features.describe()
 }

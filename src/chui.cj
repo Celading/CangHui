@@ -745,6 +745,11 @@ public import chui.core.FontFeatureStatus
 public import chui.core.FontFeatureSet
 public import chui.core.WritingMode
 public import chui.core.writingModeStatus
+public import chui.core.FontAxis
+public import chui.core.FontAxisStatus
+public import chui.core.FontVariation
+public import chui.core.FontVariationSet
+public import chui.core.fontAxisStatus
 public import chui.core.PendingSemanticAction
 public import chui.core.SemanticActionQueue
 public import chui.core.NativeSemanticAdapter

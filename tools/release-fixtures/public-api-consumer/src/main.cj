@@ -168,6 +168,7 @@ private func verifyPublicEditorViewport(): Unit {
 
 main(): Int64 {
     verifyFrameRecordFacade()
+    verifyFontVariationsFacade()
     verifyPublicEditorViewport()
     verifyPublicScrollAppearance()
     verifyEditorTypography()
