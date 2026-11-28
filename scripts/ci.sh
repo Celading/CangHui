@@ -112,6 +112,12 @@ step "cuic build + test"
 
 # 5. Source-owned public packages. Native Scene3D packages record a gap unless
 # an accepted native supply directory is explicitly provided.
+# The core must never depend on an optional package: installing chui must not install glass, a
+# compute backend or a symbol set. The gate reads manifests, so a quiet addition fails here even if
+# the documentation still says the right thing.
+step "package boundary"
+python3 scripts/check-package-boundary.py
+
 step "source-owned package matrix"
 bash scripts/test-chui-matrix.sh packages
 

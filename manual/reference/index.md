@@ -2,6 +2,10 @@
 
 - [API 概览](api-reference.md)
 - [基础样式与可选 Kit](basic-styles-and-kits.md)
+- [可变字体轴](font-variations.md)
+- [可变字体轴（中文）](font-variations.zh-CN.md)
+- [包边界与依赖方向](package-boundaries.md)
+- [包边界（中文）](package-boundaries.zh-CN.md)
 - [CangHuiKit 设计套件](canghui-kit.md)
 - [属性驱动动画](../guide/how-to/animate-properties.md)
 - [架构](architecture.md)
