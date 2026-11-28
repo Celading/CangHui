@@ -52,6 +52,14 @@ public struct WindowDispatchReceipt {
     }
 }
 
+/**
+ * Wait for the managed multi-window loop when nothing was drawn.
+ *
+ * Matches the single-window idle poll: one display interval keeps an idle pass nearly free while
+ * still servicing input and posted owner work within a frame.
+ */
+private let IDLE_MANAGED_LOOP_MS = UInt32(16)
+
 /** Result of one non-blocking build/layout/draw/present pass for a managed window. */
 public struct DesktopWindowStepReceipt {
     public let windowId: WindowId
@@ -774,6 +782,23 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
 
     func delay(ms: UInt32): Unit { window.delay(ms) }
 
+    func currentTicks(): UInt64 { window.ticks() }
+
+    /**
+     * Waits out the remainder of one display interval.
+     *
+     * Only an idle pass needs this: a pass that presented already blocked on the display, so adding
+     * a sleep there would halve an uncapped loop. Without any wait an idle `run()` polls at 1000 Hz
+     * and holds a core for nothing.
+     */
+    func delayIdle(loopStart: UInt64): Unit {
+        let elapsed = tickDelta(loopStart, window.ticks())
+        let budget = UInt64(IDLE_MANAGED_LOOP_MS)
+        if (elapsed < budget) {
+            window.delay(UInt32(budget - elapsed))
+        }
+    }
+
     func stateReceipt(): DesktopWindowStateReceipt {
         let capture = if (!ctx.dragId.isEmpty()) { ctx.dragId } else { ctx.pressedId }
         DesktopWindowStateReceipt(
@@ -1294,7 +1319,15 @@ public class DesktopApplication <: Resource {
     @When[!debug]
     private func stepDebugUi(_: DebugUiScriptRunner): Unit {}
 
-    /** Convenience blocking loop built entirely from the public non-blocking pump/step surface. */
+    /**
+     * Convenience blocking loop built entirely from the public non-blocking pump/step surface.
+     *
+     * `step()` keeps its documented contract: every open managed window is built, laid out, drawn
+     * and presented on each pass. What changes is only the wait between passes — an idle pass now
+     * waits out a display interval instead of polling every millisecond, so a resting application
+     * no longer holds a core. Callers that need their own pacing should drive `pump`/`step`
+     * themselves, which this method has always allowed.
+     */
     public func run(): Unit {
         if (closed) { return }
         if (guardKitEnabled()) {
@@ -1303,10 +1336,18 @@ public class DesktopApplication <: Resource {
         var failure: ?Exception = None
         try {
             while (!closed && windows.sessionCount() > 0) {
+                let loopStart = if (managedWindows.isEmpty()) { UInt64(0) } else { managedWindows[0].currentTicks() }
                 let _ = pump()
                 if (closed) { break }
-                let _ = step()
-                if (!closed) { delayOneMillisecond() }
+                let receipts = step()
+                if (!closed) {
+                    // A window that actually presented already waited on the display; only a pass
+                    // that drew nothing needs a sleep to keep the loop off a full core.
+                    let drewSomething = receipts.size > 0 && receipts[0].rendered
+                    if (!drewSomething && !managedWindows.isEmpty()) {
+                        managedWindows[0].delayIdle(loopStart)
+                    }
+                }
             }
             closeRuntimeAfterLastWindow()
         } catch (error: Exception) {
@@ -1402,9 +1443,4 @@ public class DesktopApplication <: Resource {
         if (let Some(error) <- shellFailure) { throw error }
     }
 
-    private func delayOneMillisecond(): Unit {
-        if (!managedWindows.isEmpty()) {
-            managedWindows[0].delay(UInt32(1))
-        }
-    }
 }
