@@ -170,6 +170,7 @@ main(): Int64 {
     verifyFrameRecordFacade()
     verifyFontVariationsFacade()
     verifyPlatformDiagnosticsFacade()
+    verifyCommandRecordingFacade()
     verifyPublicEditorViewport()
     verifyPublicScrollAppearance()
     verifyEditorTypography()

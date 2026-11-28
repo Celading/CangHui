@@ -600,6 +600,9 @@ public import chui.diagnostic.{GuardKitCounters, GuardKitKind, clearGuardKit, di
 public import chui.diagnostic.{PlatformFamily, platformFamilyName, PlatformAvailability,
     PlatformLifecycleState, PlatformOrientation, GuardKitPlatformDiagnostics,
     collectPlatformDiagnostics}
+public import chui.diagnostic.{CommandRecording, ReplayDecision, recordFrameCommands,
+    recordCurrentFrame, commandRecordingFieldIsSafe, textFieldToken,
+    COMMAND_RECORDING_PROTOCOL_VERSION, REPLAY_MAX_COMMANDS, REPLAY_MAX_COMMAND_BYTES}
 public import chui.diagnostic.{PerfMetric, perfMetricName, PERF_METRIC_ALL,
     perfMetricIsFrameworkOwned, PerfSample, PerfMetricSummary, PerfBuildMode, PerfSnapshot,
     enablePerfSession, disablePerfSession, perfSessionEnabled, recordPerfSample,

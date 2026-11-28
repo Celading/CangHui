@@ -10,6 +10,8 @@ import chui.{BoundedMailbox, ExternalFramePlane, ExternalFrameSnapshot, InputCoo
     fontAxisStatus,
     PlatformFamily, PlatformAvailability, PlatformLifecycleState, PlatformOrientation,
     GuardKitPlatformDiagnostics, collectPlatformDiagnostics, platformFamilyName,
+    CommandRecording, DrawIrCommand, recordFrameCommands, textFieldToken,
+    COMMAND_RECORDING_PROTOCOL_VERSION,
     normalizePointerEvent, pointerEventToLegacyUiEvent}
 
 func require(condition: Bool, message: String): Unit {
@@ -187,4 +189,42 @@ func verifyPlatformDiagnosticsFacade(): Unit {
     require(bounded.describe().size < 1024, "error text is bounded")
 
     require(platformFamilyName(PlatformFamily.IPadOS) == "ipados", "stable family spelling")
+}
+
+/*
+ * Debug command recording through the public facade.
+ *
+ * A consumer must be able to build a recording and, more importantly, to be told why one cannot be
+ * replayed. The refusal reasons are part of the API here because an application that silently
+ * replays a stale frame is worse than one that cannot replay at all.
+ */
+func verifyCommandRecordingFacade(): Unit {
+    let commands: Array<DrawIrCommand> = [
+        DrawIrCommand("scene.begin", "", data: "\"width\":800,\"height\":600")
+    ]
+    let recording = recordFrameCommands(
+        frameId: UInt64(7), surfaceGeneration: UInt64(1),
+        viewportWidth: 800, viewportHeight: 600, displayScale: 2.0,
+        backend: "consumer-fixture", commands: commands)
+    // The consumer fixture builds in the release profile, where the recorder route is inert by
+    // design: a default release artifact must not capture draw commands. What the facade still has
+    // to provide is the replay contract, which is what the checks below exercise. A debug build
+    // keeps the command itself.
+    require(recording.protocolVersion == COMMAND_RECORDING_PROTOCOL_VERSION, "protocol version")
+    require(recording.acceptsReplay(frameId: UInt64(7), surfaceGeneration: UInt64(1)).accepted(),
+        "matching frame is replayable")
+    require(!recording.acceptsReplay(frameId: UInt64(8), surfaceGeneration: UInt64(1)).accepted(),
+        "a stale frame is refused")
+    require(!recording.acceptsReplay(frameId: UInt64(7), surfaceGeneration: UInt64(2)).accepted(),
+        "a surface change is refused")
+    require(!recording.acceptsGeometry(viewportWidth: 1024, viewportHeight: 600, displayScale: 2.0).accepted(),
+        "a different viewport is refused")
+    require(!recording.acceptsGeometry(viewportWidth: 800, viewportHeight: 600, displayScale: 1.0).accepted(),
+        "a different scale is refused")
+    require(recording.describe().startsWith("protocol=canghui.command.recording.v1"), "versioned line")
+
+    // Text reaches the recording as a token, never as the words.
+    let token = textFieldToken("consumer secret")
+    require(!token.contains("secret"), "text is not recorded verbatim")
+    require(textFieldToken("consumer secret") == token, "token is stable")
 }

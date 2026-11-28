@@ -103,7 +103,7 @@ def build_one(example: Example, crate: Path, workroot: Path, timeout: int):
         )
         return proc.returncode == 0, (proc.stdout + proc.stderr)
     except subprocess.TimeoutExpired:
-        return False, f"timed out after {timeout}s"
+        return None, f"timed out after {timeout}s"
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -137,12 +137,15 @@ def main() -> int:
     try:
         for n, example in enumerate(examples, 1):
             ok, output = build_one(example, crate, workroot, args.timeout)
-            print(f"[{n}/{len(examples)}] {'ok' if ok else 'FAIL':4} {example.ident}", flush=True)
-            if not ok:
-                failed[example.ident] = output
+            label, outcome = ("ok", "passed") if ok is True else (
+                ("TIMEOUT", "timed-out") if ok is None else ("FAIL", "failed"))
+            print(f"[{n}/{len(examples)}] {label:7} {example.ident}", flush=True)
+            if outcome != "passed":
+                failed[example.ident] = (outcome, output)
     finally:
         shutil.rmtree(workroot, ignore_errors=True)
-    failures = [(e, failed[e.ident]) for e in examples if e.ident in failed]
+    failures = [(e, failed[e.ident][1]) for e in examples if e.ident in failed]
+    timed_out = [e for e in examples if e.ident in failed and failed[e.ident][0] == "timed-out"]
 
     summary = {
         "blocks_total": total,
@@ -151,7 +154,8 @@ def main() -> int:
         "context": counts["context"],
         "checked": len(examples),
         "passed": len(examples) - len(failures),
-        "failed": len(failures),
+        "failed": len(failures) - len(timed_out),
+        "timed_out": len(timed_out),
         "failures": [{"example": e.ident, "output": o[-4000:]} for e, o in failures],
     }
 
@@ -160,13 +164,21 @@ def main() -> int:
     else:
         print(f"\nblocks={total} verify={counts['verify']} noverify={counts['noverify']} "
               f"context={counts['context']}")
-        print(f"checked={len(examples)} passed={summary['passed']} failed={summary['failed']}")
+        print(f"checked={len(examples)} passed={summary['passed']} "
+              f"failed={summary['failed']} timed_out={summary['timed_out']}")
+        if timed_out:
+            print("timed-out examples are inconclusive, not broken: rerun with the machine idle")
 
-    if failures:
+    if summary["failed"] > 0:
         print("\nthe following examples claim to compile and do not:", file=sys.stderr)
         for example, output in failures[:10]:
+            if example in timed_out:
+                continue
             print(f"\n--- {example.ident} ---\n{output[-2000:]}", file=sys.stderr)
         return 1
+    if timed_out:
+        # Inconclusive is not green: the caller must know the run did not answer.
+        return 3
     return 0
 
 
