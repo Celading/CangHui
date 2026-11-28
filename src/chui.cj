@@ -597,6 +597,9 @@ public import chui.kmode.KMODE_SCHEMA_REF
 public import chui.kmode.KMODE_CHANNEL_PROTOCOL
 public import chui.diagnostic.{GuardKitCounters, GuardKitKind, clearGuardKit, disableGuardKit,
     enableGuardKit, guardKitCounters, guardKitEnabled, guardKitSnapshotJson, recordGuardKitEvent}
+public import chui.diagnostic.{PlatformFamily, platformFamilyName, PlatformAvailability,
+    PlatformLifecycleState, PlatformOrientation, GuardKitPlatformDiagnostics,
+    collectPlatformDiagnostics}
 public import chui.diagnostic.{PerfMetric, perfMetricName, PERF_METRIC_ALL,
     perfMetricIsFrameworkOwned, PerfSample, PerfMetricSummary, PerfBuildMode, PerfSnapshot,
     enablePerfSession, disablePerfSession, perfSessionEnabled, recordPerfSample,

@@ -154,6 +154,11 @@ bash scripts/audit-network-control-surface.sh
 step "privileged release exclusion"
 bash scripts/verify-privileged-release-exclusion.sh
 
+# A default release artifact must carry no platform diagnostics collection route. The contract
+# type stays (a consumer that opts in still builds a receipt); the environment reads do not.
+step "platform diagnostics release exclusion"
+bash scripts/verify-platform-diagnostics-exclusion.sh
+
 # 8. Public-surface checks.
 step "diff check"
 git diff --check

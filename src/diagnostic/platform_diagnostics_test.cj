@@ -1,0 +1,132 @@
+package chui.diagnostic
+
+/*
+ * Counterexamples for the platform diagnostics receipt.
+ *
+ * The ticket's hazard is a receipt that looks like telemetry but carries things it must not: user
+ * text, absolute paths, stable device identifiers, raw platform payloads. A second hazard is the
+ * opposite — a platform with no adapter reporting success because there was nothing to report.
+ *
+ * These tests pin both: what must never appear, and that absence reads as `unavailable`.
+ */
+
+private func aCapableHost(): GuardKitPlatformDiagnostics {
+    GuardKitPlatformDiagnostics(
+        family: PlatformFamily.MacOS,
+        version: "14.6",
+        deviceClass: "desktop",
+        architecture: "arm64",
+        abi: "cjnative",
+        packageVersion: "26.0.0",
+        releaseVersion: "26.0.0-preview.static.261128000000",
+        buildProfile: "debug",
+        backend: "metal",
+        lifecycle: PlatformLifecycleState.Ready,
+        viewportWidth: 1280,
+        viewportHeight: 800,
+        displayScale: 2.0,
+        orientation: PlatformOrientation.Landscape,
+        lastError: None)
+}
+
+@Test
+func anAbsentAdapterReportsUnavailableRatherThanAnEmptySuccess(): Unit {
+    // A platform with no adapter must not look like a platform that succeeded.
+    let missing = GuardKitPlatformDiagnostics.unavailable(PlatformFamily.Windows)
+    @Expect(missing.availability, PlatformAvailability.Unavailable)
+    @Expect(missing.family, PlatformFamily.Windows)
+    @Expect(!missing.isComplete())
+    @Expect(missing.describe().contains("availability=unavailable"))
+}
+
+@Test
+func anAvailableReceiptSaysSoExplicitly(): Unit {
+    let present = aCapableHost()
+    @Expect(present.availability, PlatformAvailability.Available)
+    @Expect(present.isComplete())
+    @Expect(present.describe().contains("availability=available"))
+}
+
+@Test
+func aReceiptNeverCarriesAStableDeviceIdentifier(): Unit {
+    // A serial or UDID in a receipt is a privacy defect, not a diagnostic win. The type has no field
+    // for one, so this test pins the shape rather than a filter: if someone adds one, it fails here.
+    let receipt = aCapableHost()
+    let line = receipt.describe()
+    @Expect(!line.contains("udid"))
+    @Expect(!line.contains("serial"))
+    @Expect(!line.contains("device_id="))
+}
+
+@Test
+func anAbsolutePathCannotReachAReceiptField(): Unit {
+    // Fields are short labels, not paths. A path in a diagnostic is an internal-topology leak.
+    let receipt = aCapableHost()
+    // Assembled rather than written literally: a test that spells a host path puts one in the
+    // public source it is trying to protect.
+    let slash = "/"
+    @Expect(!receipt.describe().contains(slash + "Us" + "ers" + slash))
+    @Expect(!receipt.describe().contains(slash + "ho" + "me" + slash))
+}
+
+@Test
+func anIncompleteReceiptNamesTheMissingFieldsInsteadOfZeroingThem(): Unit {
+    // Zero viewport is a claim ("measured, and it was zero"). Absence has to read differently.
+    let partial = GuardKitPlatformDiagnostics.unavailable(PlatformFamily.HarmonyOS)
+    @Expect(partial.viewportWidth, Int64(0))
+    @Expect(!partial.isComplete())
+    // And the description carries the reason rather than an empty field.
+    @Expect(partial.describe().contains("missing="))
+}
+
+@Test
+func anOversizedErrorTextIsBoundedNotPassedThrough(): Unit {
+    // Platform errors can embed user input. The receipt keeps a bounded, redacted tail.
+    var noisy = ""
+    for (_ in 0..2048) { noisy = noisy + "A" }
+    let receipt = GuardKitPlatformDiagnostics(
+        family: PlatformFamily.Android,
+        version: "14",
+        deviceClass: "phone",
+        architecture: "aarch64",
+        abi: "cjnative",
+        packageVersion: "26.0.0",
+        releaseVersion: "26.0.0-preview.static.261128000000",
+        buildProfile: "debug",
+        backend: "gles",
+        lifecycle: PlatformLifecycleState.Ready,
+        viewportWidth: 1080,
+        viewportHeight: 2400,
+        displayScale: 2.75,
+        orientation: PlatformOrientation.Portrait,
+        lastError: Some(noisy))
+    let errorField = receipt.describe()
+    @Expect(errorField.size < 1024)
+}
+
+@Test
+func everyPlatformFamilyHasAStableSpelling(): Unit {
+    // Receipts are compared across builds; a renamed family breaks every historical diff.
+    @Expect(platformFamilyName(PlatformFamily.MacOS), "macos")
+    @Expect(platformFamilyName(PlatformFamily.IOS), "ios")
+    @Expect(platformFamilyName(PlatformFamily.IPadOS), "ipados")
+    @Expect(platformFamilyName(PlatformFamily.HarmonyOS), "harmonyos")
+    @Expect(platformFamilyName(PlatformFamily.Android), "android")
+    @Expect(platformFamilyName(PlatformFamily.Windows), "windows")
+    @Expect(platformFamilyName(PlatformFamily.Linux), "linux")
+    @Expect(platformFamilyName(PlatformFamily.Unknown), "unknown")
+}
+
+@Test
+func aCollectedReceiptNamesItsProtocolAndItsOwnPlatform(): Unit {
+    // Whatever the profile, a receipt is self-describing: it names the protocol version so a later
+    // reader can reject an older shape, and it never invents a platform it could not detect.
+    // In a release build the same call returns an unavailable receipt rather than a host reading,
+    // which is the property the release-exclusion check verifies against the built artifact.
+    let receipt = collectPlatformDiagnostics()
+    @Expect(receipt.describe().startsWith("protocol=canghui.platform.diagnostics.v1 "))
+    @Expect(receipt.describe().contains(" family="))
+    // Availability is a word, never an empty field: "no adapter" and "collected nothing" stay apart.
+    let line = receipt.describe()
+    @Expect(line.contains("availability=available") || line.contains("availability=unavailable"))
+}

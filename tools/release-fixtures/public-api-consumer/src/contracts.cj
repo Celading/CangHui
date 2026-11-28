@@ -8,6 +8,8 @@ import chui.{BoundedMailbox, ExternalFramePlane, ExternalFrameSnapshot, InputCoo
     FrameRecord, FrameRejection, FrameTimings,
     FontAxis, FontAxisStatus, FontFeatureSet, FontFeature, FontVariation, FontVariationSet,
     fontAxisStatus,
+    PlatformFamily, PlatformAvailability, PlatformLifecycleState, PlatformOrientation,
+    GuardKitPlatformDiagnostics, collectPlatformDiagnostics, platformFamilyName,
     normalizePointerEvent, pointerEventToLegacyUiEvent}
 
 func require(condition: Bool, message: String): Unit {
@@ -148,4 +150,41 @@ func verifyFontVariationsFacade(): Unit {
 
 private func variationsOverlapFeatures(variations: FontVariationSet, features: FontFeatureSet): Bool {
     variations.describe() == features.describe()
+}
+
+/*
+ * Platform diagnostics through the public facade.
+ *
+ * A consumer must be able to get a redacted receipt and, just as important, to tell "no adapter
+ * here" from "collected nothing". Both are checked here; the release-exclusion gate checks the
+ * stronger claim, that a default release artifact carries no collection route at all.
+ */
+func verifyPlatformDiagnosticsFacade(): Unit {
+    let receipt = collectPlatformDiagnostics(backend: "consumer-fixture")
+    let line = receipt.describe()
+    require(line.startsWith("protocol=canghui.platform.diagnostics.v1 "), "versioned protocol")
+    require(line.contains(" family="), "family is always named")
+    require(line.contains("availability=available") || line.contains("availability=unavailable"),
+        "availability is a word")
+    require(line.contains("missing="), "absence is enumerated")
+
+    // An unavailable receipt is constructible and stays distinguishable from a collected one.
+    let absent = GuardKitPlatformDiagnostics.unavailable(PlatformFamily.Windows)
+    require(absent.availability == PlatformAvailability.Unavailable, "absent is unavailable")
+    require(!absent.isComplete(), "absent is not complete")
+    require(absent.family == PlatformFamily.Windows, "absent still names its platform")
+    require(absent.missingFields().size > 0, "absent names what is missing")
+
+    // Redaction bounds the one free-form field.
+    var noisy = ""
+    for (_ in 0..1024) { noisy = noisy + "x" }
+    let bounded = GuardKitPlatformDiagnostics(
+        family: PlatformFamily.Linux, version: "6.1", deviceClass: "desktop",
+        architecture: "aarch64", abi: "cjnative", packageVersion: "26.0.0",
+        releaseVersion: "26.0.0-preview", buildProfile: "debug", backend: "sdl",
+        lifecycle: PlatformLifecycleState.Ready, viewportWidth: 800, viewportHeight: 600,
+        displayScale: 1.0, orientation: PlatformOrientation.Landscape, lastError: Some(noisy))
+    require(bounded.describe().size < 1024, "error text is bounded")
+
+    require(platformFamilyName(PlatformFamily.IPadOS) == "ipados", "stable family spelling")
 }
