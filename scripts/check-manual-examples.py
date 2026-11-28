@@ -70,6 +70,11 @@ def scan(root: Path):
 def build_one(example: Example, crate: Path, workroot: Path, timeout: int):
     """Compile one example in its own directory.
 
+    Isolation is required, not merely tidy: `cjpm` insists every file under `src/` declares the same
+    package name, so N examples cannot share one package, and it does not compile a subdirectory as
+    a package at all. A shared-workspace version of this gate was tried and reported 128/128 passing
+    while compiling none of them.
+
     The example is placed in a fresh package that depends on the crate under test by path, so it
     can only use the public facade. A package that reaches into internals fails here, which is the
     point: the manual documents the public surface.
@@ -103,6 +108,8 @@ def build_one(example: Example, crate: Path, workroot: Path, timeout: int):
         shutil.rmtree(work, ignore_errors=True)
 
 
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manual", default="manual", help="manual root to scan")
@@ -126,16 +133,16 @@ def main() -> int:
         examples = examples[: args.limit]
 
     workroot = Path(tempfile.mkdtemp(prefix="docexamples-"))
-    failures = []
+    failed = {}
     try:
         for n, example in enumerate(examples, 1):
             ok, output = build_one(example, crate, workroot, args.timeout)
-            status = "ok" if ok else "FAIL"
-            print(f"[{n}/{len(examples)}] {status:4} {example.ident}", flush=True)
+            print(f"[{n}/{len(examples)}] {'ok' if ok else 'FAIL':4} {example.ident}", flush=True)
             if not ok:
-                failures.append((example, output))
+                failed[example.ident] = output
     finally:
         shutil.rmtree(workroot, ignore_errors=True)
+    failures = [(e, failed[e.ident]) for e in examples if e.ident in failed]
 
     summary = {
         "blocks_total": total,

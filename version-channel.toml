@@ -11,3 +11,4 @@ line = "26"          # version line; must match the major of cjpm.toml [package]
 stage = "preview"    # preview | stable
 channel = "static"   # static (frozen handoff) | nightly (per-build)
 stamp = ""           # YYMMDDhhmmss of the freeze; empty means "no release cut declared"
+maturity = "preview"  # product-train maturity: preview until the owner acceptance receipt exists
