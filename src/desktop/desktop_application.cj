@@ -6,8 +6,8 @@ import std.collection.ArrayList
 import chui.diagnostic.{GuardKitKind, guardKitEnabled, recordGuardKitEvent}
 import chui.system.ApplicationShell
 import sdl.{FrameInfo, GamepadButton, GamepadConnectionState, GamepadDevice, Key, MouseButton, Rect,
-    SdlEventEnvelope, SdlRuntime, SdlWindow, UiEvent, WindowId, WindowMetrics, WindowSpec, WindowScaleSettings,
-    gamepadButtonName, pointerEventToLegacyUiEvent}
+    SdlEventEnvelope, SdlRuntime, SdlWindow, UiEvent, WindowId, WindowMetrics, WindowPosition, WindowSpec,
+    WindowScaleSettings, gamepadButtonName, pointerEventToLegacyUiEvent}
 
 import chui.core.{SemanticActionHandler, SemanticActionReceipt, SemanticActionRequest,
     SemanticInteractionPolicy, SemanticRuntime, SemanticRuntimeLimits, SemanticTreeDiff,
@@ -761,6 +761,12 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
         applyWindowMetrics(window.currentMetrics())
     }
 
+    func setNativePosition(x: Int32, y: Int32): Unit {
+        window.setPosition(x, y)
+    }
+
+    func nativePosition(): WindowPosition { window.position() }
+
     func syncNativeState(): Unit {
         window.sync()
         applyWindowMetrics(window.refreshDisplayScale())
@@ -1065,6 +1071,28 @@ public class DesktopApplication <: Resource {
         match (findManagedWindow(id)) {
             case Some(session) => session.setSize(width, height); true
             case None => false
+        }
+    }
+
+    /**
+     * Moves one managed native window in desktop coordinates.
+     *
+     * A frameless window loses the system title bar, so the application has to move itself; without
+     * this the whole multi-window surface had no way to reposition a window it owns. Returns false
+     * for an unmanaged or already-closed window rather than pretending the move landed.
+     */
+    public func setWindowPosition(id: WindowId, x: Int32, y: Int32): Bool {
+        match (findManagedWindow(id)) {
+            case Some(session) => session.setNativePosition(x, y); true
+            case None => false
+        }
+    }
+
+    /** Reads back the native position of one managed window, or None when it is not live. */
+    public func windowPosition(id: WindowId): ?WindowPosition {
+        match (findManagedWindow(id)) {
+            case Some(session) => Some(session.nativePosition())
+            case None => None
         }
     }
 

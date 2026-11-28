@@ -543,6 +543,42 @@ private func runDesktopNativeDoubleWindowSmoke(): DesktopNativeSmokeReceipt {
                 "window-zoom-isolation-failed", "UI zoom did not remain within its exact WindowId")
         }
         let _ = app.setWindowScaling(first, WindowScaleSettings(followSystem: false))
+        // A frameless window has no system title bar, so the application must be able to move it.
+        // Assert the move lands on exactly one window and that read-back agrees with native state.
+        if (!app.setWindowPosition(first, 40, 70)) {
+            app.close()
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-rejected", "a live managed window refused a native position change")
+        }
+        let _ = app.syncWindow(first)
+        let movedFirst = app.windowPosition(first)
+        let unmovedSecond = app.windowPosition(second)
+        if (movedFirst.isNone() || unmovedSecond.isNone()) {
+            app.close()
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-unreadable", "a live managed window did not report its native position")
+        }
+        if (movedFirst.getOrThrow().x != 40 || movedFirst.getOrThrow().y != 70) {
+            app.close()
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-not-applied",
+                "native read-back disagreed with the requested window position")
+        }
+        // The other window must not move: a position call is addressed by WindowId, not by focus.
+        if (unmovedSecond.getOrThrow().x == 40 && unmovedSecond.getOrThrow().y == 70) {
+            app.close()
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-leaked",
+                "moving one managed window also moved an unrelated window")
+        }
+        // An unknown WindowId must fail closed rather than address whatever window happens to exist.
+        if (app.setWindowPosition(WindowId(UInt32(999999)), 10, 10) ||
+            app.windowPosition(WindowId(UInt32(999999))).isSome()) {
+            app.close()
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-unknown-id",
+                "an unregistered WindowId was accepted by the position API")
+        }
         let _ = app.route(SdlEventEnvelope(Some(first), UiEvent.WindowFocusChanged(true)))
         let _ = app.route(SdlEventEnvelope(Some(first), UiEvent.MouseDown(MouseButton.Left, 20.0, 95.0)))
         let capturedFirst = app.windowState(first).getOrThrow()
@@ -796,6 +832,86 @@ private func runManagedWindowTaskSmoke(): DesktopNativeSmokeReceipt {
 func managedWindowTaskScopeFollowsViewAndWindowLifetime(): Unit {
     let receipt = runManagedWindowTaskSmoke()
     println("[managed-task-native] ${receipt.code}: ${receipt.detail}")
+    @Expect(receipt.accepted())
+}
+
+private func runWindowPositionClosedWindowSmoke(): DesktopNativeSmokeReceipt {
+    match (configuredNativeSmokeSkip()) {
+        case Some(reason) => return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped,
+            "skipped-explicitly", reason)
+        case None => ()
+    }
+    var application: ?DesktopApplication = None
+    try {
+        let app = DesktopApplication()
+        application = Some(app)
+        let first = app.openWindow(
+            WindowSpec("position first", 140, 100, vsync: false, supersample: 1),
+            { => VStack { Label("first") } }, semanticWindowId: "position-one")
+        let second = app.openWindow(
+            WindowSpec("position second", 140, 100, vsync: false, supersample: 1),
+            { => VStack { Label("second") } }, semanticWindowId: "position-two")
+        // A live window answers truthfully in both directions.
+        let movedLive = app.setWindowPosition(second, 25, 35)
+        let readLive = app.windowPosition(second)
+        if (!movedLive || readLive.isNone()) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-live-window-rejected", "a live managed window refused a position change")
+        }
+        // A closed window must fail closed. Closing removes the session on the same call, so the
+        // lookup itself is what has to answer: a position call must never reach a native window
+        // that has already been destroyed.
+        if (!app.closeWindow(first)) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-close-failed", "closing a managed window failed")
+        }
+        if (app.setWindowPosition(first, 5, 5)) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-closed-window-accepted",
+                "a closed managed window accepted a native position change")
+        }
+        let closedRead = app.windowPosition(first)
+        if (closedRead.isSome()) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-closed-window-readable",
+                "a closed managed window still reported a native position")
+        }
+        // The survivor is unaffected by its sibling closing.
+        let movedSurvivor = app.setWindowPosition(second, 30, 40)
+        let readSurvivor = app.windowPosition(second)
+        if (!movedSurvivor || readSurvivor.isNone()) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-sibling-closed-survivor",
+                "closing one managed window broke position calls on another")
+        }
+        // An unknown WindowId must also fail closed rather than addressing whatever window exists.
+        let unknown = WindowId(UInt32(999999))
+        if (app.setWindowPosition(unknown, 10, 10) || app.windowPosition(unknown).isSome()) {
+            return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "position-unknown-id-accepted",
+                "an unregistered WindowId was accepted by the position API")
+        }
+        app.close()
+        DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Passed, "passed-window-position-closed-window",
+            "live, closed and unknown WindowIds each answered for exactly their own window")
+    } catch (error: Exception) {
+        match (application) {
+            case Some(handle) => try { handle.close() } catch (_: Exception) { () }
+            case None => ()
+        }
+        if (nativeSmokeFailureCanSkip(error.message)) {
+            DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped, "skipped-headless-runtime", error.message)
+        } else {
+            DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
+                "window-position-closed-window-failed", error.message)
+        }
+    }
+}
+
+@Test
+func managedWindowPositionStopsAddressingAClosingWindow(): Unit {
+    let receipt = runWindowPositionClosedWindowSmoke()
+    println("[window-position-native] ${receipt.code}: ${receipt.detail}")
     @Expect(receipt.accepted())
 }
 
