@@ -9,4 +9,5 @@
 | [`chui.media`](chui/media/index.md) | 图像与自绘：文件图像视图 ImageView（进程级纹理缓存）与自由绘制表面 CanvasWidget。 |
 | [`chui.scene3d`](chui/scene3d/index.md) | Provider-neutral 3D 场景、嵌入式 Scene3DView 与可选 shared-frame 同树合成合同。 |
 | [`chui.desktop`](chui/desktop/index.md) | 桌面应用对象：DesktopApp 驱动单窗口，DesktopApplication 以一个事件泵管理隔离的多窗口。 |
+| [`chui.diagnostic`](chui/diagnostic/index.md) | GuardKit 诊断：调试态事件与性能会话、跨平台脱敏收据、一帧命令录制与回放准入。 |
 | [`chui.graphics`](../reference/graphics-adapter.md) | 跨后端图形协商与有界 render packet；受保护的实验管线不属于公开伞面。 |

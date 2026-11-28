@@ -318,6 +318,10 @@ typed `ComponentPackageDescriptor`, receive a `ComponentContext` with
 - Component-package schema: `contracts/canghui-component-package-v0.schema.json`
 - Symbol providers: `packages/symbol-material`, `packages/symbol-ant`,
   `packages/symbol-arco`
+- Package boundary: optional modules depend on `chui`, never the reverse, so installing
+  the core never installs glass, a compute backend or a symbol set. The rule is enforced by
+  `scripts/check-package-boundary.py` and documented in
+  [package boundaries](manual/reference/package-boundaries.md).
 - Optional style pack: `packages/style-liquid-glass` provides light/dark,
   regular/clear/vapor material recipes, SDR optical layers, deforming stock
   segmented lenses and accessibility fallbacks. The bounded `sdl-readback`
