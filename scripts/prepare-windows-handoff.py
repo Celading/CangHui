@@ -316,8 +316,6 @@ def write_bundle(out_dir, toolchain_root, repo_root, bundle_path):
             return None
         if "/.git/" in name or name.endswith("/.git"):
             return None
-        if "/_helper/" in name or name.endswith("/_helper"):
-            return None
         return info
 
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
