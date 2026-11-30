@@ -193,12 +193,109 @@ def build_manifest(root, repo_root):
             })
     return {
         "toolchainVersion": toolchain_version(root),
-        "toolchainRoot": str(root),
+        # No host path. This file travels to another machine, and an absolute path from the
+        # preparing host is both useless there and a disclosure of where it was prepared.
+        "toolchainLayout": "unpack the bundle so that cangjie/bin/cjc.exe sits at its root",
         "compiler": entries,
         "note": (
             "Hashes let the receiving machine prove it is running the toolchain this bundle was "
             "prepared against. A mismatch invalidates the run, not just the bundle."
         ),
+    }
+
+
+def write_build_script(out_dir, scenarios):
+    """A script the receiving machine runs, not prose telling it what to type.
+
+    Batch only: the toolchain ships `envsetup.bat`, so a batch file needs nothing the bundle does
+    not already contain. Each step stops the script, because a build failure followed by a fixture
+    run would report a stale executable's result as if it were this run's.
+    """
+    lines = [
+        "@echo off",
+        "setlocal enabledelayedexpansion",
+        "rem Real-window evidence run. Every step must succeed before the next one starts.",
+        "",
+        "rem The archive unpacks one directory, so every path below is relative to it rather than to",
+        "rem this script's folder. Resolve it once and fail loudly if the layout is not what the",
+        "rem bundle was packed as.",
+        'set "BUNDLE=%~dp0cangjie-sdk-windows-amd64"',
+        'if not exist "%BUNDLE%\\cangjie\\bin\\cjc.exe" (',
+        "  echo BUNDLE_LAYOUT_UNEXPECTED %BUNDLE%\\cangjie\\bin\\cjc.exe",
+        "  exit /b 2",
+        ")",
+        "",
+        "rem 1. Toolchain environment. The bundle is self-contained, so no system install is used.",
+        'call "%BUNDLE%\\cangjie\\envsetup.bat"',
+        "if errorlevel 1 ( echo ENVSETUP_FAILED & exit /b 2 )",
+        "",
+        "rem 2. Record which compiler this is. The banner is printed, not parsed: it is evidence",
+        "rem    for the receipt, and a parse that silently yields an empty string is worse than",
+        "rem    a line a human reads.",
+        "cjc --version",
+        "if errorlevel 1 ( echo CJC_UNAVAILABLE & exit /b 2 )",
+        "",
+        "rem 3. Build the framework. First build on this compiler is itself a result.",
+        'cd /d "%BUNDLE%\\CangHui"',
+        "if errorlevel 1 ( echo FRAMEWORK_MISSING & exit /b 3 )",
+        "cjpm build",
+        "if errorlevel 1 ( echo BUILD_FAILED & exit /b 3 )",
+        "",
+        "rem 4. Build and run the window fixture.",
+        'cd /d "%BUNDLE%\\CangHui\\tools\\release-fixtures\\window-evidence"',
+        "if errorlevel 1 ( echo FIXTURE_MISSING & exit /b 4 )",
+        "cjpm run",
+        "if errorlevel 1 ( echo FIXTURE_FAILED & exit /b 4 )",
+        "",
+        "echo HANDOFF_RUN_COMPLETE",
+        "endlocal",
+    ]
+    (out_dir / "run-window-evidence.bat").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+
+
+def write_receipt_schema(out_dir, scenarios):
+    """The receipt as a file to fill in, so a run cannot be reported from memory."""
+    schema = {
+        "platform": "windows-amd64",
+        "toolchainVersion": "<from manifest.json>",
+        "compilerSha256": "<verify manifest.json against the unpacked bundle>",
+        "buildResult": "<ok | first error verbatim>",
+        "fixtureResult": "<WINDOW_EVIDENCE_PASS | failing scenario names>",
+        "scenarios": {name: "<pass|fail>" for name in scenarios},
+        "artifactSha256": "<sha256 of the built executable>",
+        "unavailable": ["<what could not be observed, named>"],
+        "rollbackPoint": "<commit the run started from>",
+        "note": (
+            "A scenario that did not run is 'fail', not blank. A platform claim needs every field, "
+            "and the unavailable list is part of the result rather than a footnote to it."
+        ),
+    }
+    (out_dir / "receipt.json").write_text(
+        json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_bundle(out_dir, toolchain_root, repo_root, bundle_path):
+    """Packs the toolchain and the fixture sources into one archive.
+
+    The two are packed together because the fixture depends on the framework by relative path;
+    sending a toolchain alone would leave the receiving machine to guess which sources it belongs
+    with.
+    """
+    import tarfile
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(bundle_path, "w:gz") as archive:
+        archive.add(toolchain_root, arcname="cangjie-sdk-windows-amd64")
+        for relative in (
+            "tools/release-fixtures/window-evidence",
+            "scripts/prepare-windows-handoff.py",
+        ):
+            source = repo_root / relative
+            if source.exists():
+                archive.add(source, arcname=f"CangHui/{relative}")
+    return {
+        "bundle": str(bundle_path),
+        "bytes": bundle_path.stat().st_size,
+        "sha256": sha256_of(bundle_path),
     }
 
 
@@ -225,52 +322,49 @@ def write_handoff(out_dir, manifest, repo_root, toolchain_root, scenarios):
 Nothing in this directory is platform evidence. It is the material a Windows host needs in order
 to produce some.
 
-## 1 · Toolchain
+## What is here
 
-Copy this directory from the preparing machine:
+| File | What it is |
+|---|---|
+| `cangjie-sdk-windows-amd64.tar.gz` | The whole toolchain, packed. `cangjie\\bin\\cjc.exe`, `modules\\windows_x86_64_cjnative`, `third_party\\mingw\\lib`, `third_party\\llvm\\bin\\lld-link.exe` are all inside. |
+| `manifest.json` | Sizes and hashes of the compiler, frontend, linker and one mingw archive. Verify the unpacked bundle against it before building. |
+| `run-window-evidence.bat` | Runs every step below and stops at the first failure. Prefer it over typing the commands. |
+| `receipt.json` | The receipt as a file to fill in from the transcript. |
 
-    {toolchain_root}
+## 1 · Unpack
 
-It is self-contained: `cangjie\\bin\\cjc.exe`, `cangjie\\modules\\windows_x86_64_cjnative`,
-`cangjie\\third_party\\mingw\\lib` and `cangjie\\third_party\\llvm\\bin\\lld-link.exe` are all inside it.
-Verify the copy against `manifest.json` before building; a hash mismatch invalidates the run.
+Unpack the archive anywhere. It creates one directory:
 
-## 2 · Build
+    cangjie-sdk-windows-amd64\
+      cangjie\        <- the toolchain
+      CangHui\        <- the framework and the fixture
 
-    cd CangHui
-    cangjie\\runtime\\envsetup.bat
-    set SDKROOT=
-    cjpm build
+The script derives every path from its own location, so it does not matter where you put the
+directory, only that the two subdirectories stay together.
+
+## 2 · Run
+
+    run-window-evidence.bat
+
+It stops at the first failure with a named code (`BUNDLE_LAYOUT_UNEXPECTED`, `ENVSETUP_FAILED`,
+`CJC_UNAVAILABLE`, `BUILD_FAILED`, `FIXTURE_FAILED`) rather than carrying on with a stale
+executable.
 
 The recorded toolchain version is {manifest["toolchainVersion"]}. This host develops on a newer
-compiler, so the first build is the real test of whether the sources still compile on the older
-one. If it fails, capture the first error verbatim: that is the finding.
+compiler, so the first `cjpm build` is the real test of whether the sources still compile on the
+older one. If it fails, capture the first error verbatim: that is the finding, not a detour.
 
-## 3 · Fixture
-
-    cd tools\\release-fixtures\\window-evidence
-    cjpm run
-
-The fixture opens real windows and prints `WINDOW_EVIDENCE_PASS` when all seven scenarios pass.
+The fixture opens real windows and prints `WINDOW_EVIDENCE_PASS` only when every scenario passes.
 A headless run, a compile success or a log written by hand is not a substitute.
 
-## 4 · Receipt
+## 3 · Fill in `receipt.json`
 
-Fill this in from the transcript, not from memory:
+From the transcript, not from memory. The scenario keys are exactly the ones the fixture declares:
 
-    platform: windows-amd64
-    toolchain-version: {manifest["toolchainVersion"]}
-    compiler-sha256: <from manifest.json, verified on the receiving machine>
-    build-result: <ok | first error verbatim>
-    fixture-result: <WINDOW_EVIDENCE_PASS | failing scenario names>
-    scenarios:
 {scenario_lines}
-    artifact-sha256: <sha256 of the built executable>
-    unavailable: <what could not be observed, named>
-    rollback-point: <commit the run started from>
 
-A scenario that did not run is `fail`, not blank. A platform claim needs every line above, and the
-set of `unavailable` lines is part of the result rather than a footnote to it.
+A scenario that did not run is `fail`, not blank. A platform claim needs every field, and the
+`unavailable` list is part of the result rather than a footnote to it.
 """
     (out_dir / "HANDOFF.md").write_text(steps, encoding="utf-8")
 
@@ -280,6 +374,9 @@ def main():
     parser.add_argument("--toolchain", help="explicit Windows toolchain root")
     parser.add_argument("--out", default="target/windows-handoff", help="bundle output directory")
     parser.add_argument("--repo-root", default=".", help="CangHui repository root")
+    parser.add_argument(
+        "--no-archive", action="store_true",
+        help="skip packing the toolchain (checks and scripts only; useful in CI)")
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
@@ -296,9 +393,15 @@ def main():
     manifest = build_manifest(root, repo_root)
     main_path = repo_root / "tools" / "release-fixtures" / "window-evidence" / "src" / "main.cj"
     scenarios = fixture_scenarios(main_path) if main_path.is_file() else []
-    write_handoff(Path(args.out), manifest, repo_root, root, scenarios)
-    print(f"\\nbundle written to {args.out}")
-    print("this bundle is not platform evidence; the run on Windows is")
+    out_dir = Path(args.out)
+    write_handoff(out_dir, manifest, repo_root, root, scenarios)
+    write_build_script(out_dir, scenarios)
+    write_receipt_schema(out_dir, scenarios)
+    if not args.no_archive:
+        bundle = write_bundle(out_dir, root, repo_root, out_dir / "cangjie-sdk-windows-amd64.tar.gz")
+        print(f"\\narchive {bundle['bytes']} bytes  sha256 {bundle['sha256']}")
+    print(f"handoff written to {args.out}")
+    print("this handoff is not platform evidence; the run on Windows is")
     return 0 if ok else 1
 
 
