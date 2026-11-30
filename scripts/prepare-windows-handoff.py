@@ -229,6 +229,13 @@ def write_build_script(out_dir, scenarios):
         'call "%BUNDLE%\\cangjie\\envsetup.bat"',
         "if errorlevel 1 ( echo ENVSETUP_FAILED & exit /b 2 )",
         "",
+        "rem 2. Strip macOS sidecar files. They are excluded when the bundle is packed, but a",
+        "rem    receiver may re-pack or copy through a Mac, and a single ._*.cj beside a real source",
+        "rem    file is enough to stall dependency scanning with no message until the error log is",
+        "rem    read end to end.",
+        'for /r "%BUNDLE%\\CangHui" %%f in (._*) do del /f /q "%%f" 2>nul',
+        'if exist "%BUNDLE%\\CangHui\\.DS_Store" del /f /q "%BUNDLE%\\CangHui\\.DS_Store"',
+        "",
         "rem 2. Record which compiler this is. The banner is printed, not parsed: it is evidence",
         "rem    for the receipt, and a parse that silently yields an empty string is worse than",
         "rem    a line a human reads.",
@@ -275,23 +282,48 @@ def write_receipt_schema(out_dir, scenarios):
 
 
 def write_bundle(out_dir, toolchain_root, repo_root, bundle_path):
-    """Packs the toolchain and the fixture sources into one archive.
+    """Packs the toolchain and the framework sources into one archive.
 
-    The two are packed together because the fixture depends on the framework by relative path;
-    sending a toolchain alone would leave the receiving machine to guess which sources it belongs
-    with.
+    The sources go in whole, not just the fixture. The fixture's manifest depends on the framework
+    by relative path (`../../..`), so a bundle holding only the fixture cannot build: the receiver
+    would have an executable project whose dependency is a directory that is not there. Shipping
+    the fixture without its dependency is the same mistake as shipping a manifest without a
+    toolchain, one layer down.
+
+    Build output, VCS metadata and the governor note are excluded: they are either regenerable, or
+    belong to the preparing host rather than to the receiver.
+
+    macOS sidecar files are excluded too, and this is not tidiness. `.DS_Store` and the AppleDouble
+    `._*` companions are generated whenever a Mac touches a directory. Packing them puts
+    `._chui.cj` next to `chui.cj`; the Cangjie compiler treats the sidecar as source, meets binary
+    content, and stops making progress. A build from such a bundle hangs indefinitely at dependency
+    scanning with no diagnostic until the full error output is read. That cost most of a day to
+    diagnose once and is the reason this filter exists.
     """
     import tarfile
+
+    def skip(info):
+        """Returns None to drop an entry, or the entry unchanged to keep it.
+
+        `tarfile` calls this with a TarInfo and expects a TarInfo (or None) back; returning a bool
+        makes the caller fail on `info.isreg()`.
+        """
+        name = info.name
+        base = name.rsplit("/", 1)[-1]
+        if base.startswith("._") or base == ".DS_Store":
+            return None
+        if "/target/" in name or name.endswith("/target"):
+            return None
+        if "/.git/" in name or name.endswith("/.git"):
+            return None
+        if "/_helper/" in name or name.endswith("/_helper"):
+            return None
+        return info
+
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(bundle_path, "w:gz") as archive:
         archive.add(toolchain_root, arcname="cangjie-sdk-windows-amd64")
-        for relative in (
-            "tools/release-fixtures/window-evidence",
-            "scripts/prepare-windows-handoff.py",
-        ):
-            source = repo_root / relative
-            if source.exists():
-                archive.add(source, arcname=f"CangHui/{relative}")
+        archive.add(repo_root, arcname="cangjie-sdk-windows-amd64/CangHui", filter=skip)
     return {
         "bundle": str(bundle_path),
         "bytes": bundle_path.stat().st_size,
@@ -336,8 +368,8 @@ to produce some.
 Unpack the archive anywhere. It creates one directory:
 
     cangjie-sdk-windows-amd64\
-      cangjie\        <- the toolchain
-      CangHui\        <- the framework and the fixture
+      cangjie\\       <- the toolchain
+      CangHui\\       <- the framework and the fixture
 
 The script derives every path from its own location, so it does not matter where you put the
 directory, only that the two subdirectories stay together.
