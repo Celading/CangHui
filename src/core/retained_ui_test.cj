@@ -494,3 +494,39 @@ func surfaceMutationBetweenLayoutAndPaintRevokesEarlierBoundedProof(): Unit {
     changed.draw(ctx)
     @Expect(runtime.finishFrame().kind == RetainedUiDamageKind.Full)
 }
+
+/**
+ * The reuse counters a ledger reports must come from the frame's own decisions.
+ *
+ * A first frame has nothing to inherit, so it must report zero reuse even though it visits the
+ * node. A second frame that inherits every phase must report exactly one reused node. If this
+ * returned zero on the second frame the ledger would be reporting "retention ran and reused
+ * nothing" on a frame where it demonstrably reused everything.
+ */
+@Test
+func retainedUiCountsReuseFromTheFrameThatActuallyReused(): Unit {
+    let runtime = RetainedUiRuntime()
+    let state = State<Int64>(1)
+    let proof = RetainedPaintProof(
+        Rect(0.0, 0.0, 10.0, 10.0),
+        clip: Some(Rect(0.0, 0.0, 100.0, 100.0)),
+        effectRadius: 0.0,
+        ancestorContextCode: 9,
+        proven: true)
+
+    runtime.beginFrame(1)
+    executeRetainedTestNode(runtime, state, RetainedUiPhase.HitTest, proof)
+    let firstVisited = runtime.visitedNodeCount()
+    let firstReused = runtime.reusedNodeCount()
+    @Expect(runtime.finishFrame().kind == RetainedUiDamageKind.Full)
+    @Expect(firstVisited, Int64(1))
+    @Expect(firstReused, Int64(0))
+
+    runtime.beginFrame(1)
+    executeRetainedTestNode(runtime, state, RetainedUiPhase.HitTest, proof, reuseClean: true)
+    let secondVisited = runtime.visitedNodeCount()
+    let secondReused = runtime.reusedNodeCount()
+    let _ = runtime.finishFrame()
+    @Expect(secondVisited, Int64(1))
+    @Expect(secondReused, Int64(1))
+}

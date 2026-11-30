@@ -267,6 +267,9 @@ protected class RetainedUiRuntime {
     private let phases = ArrayList<RetainedActivePhase>()
     private let frameDamage = ArrayList<Rect>()
     private let pendingDamage = ArrayList<Rect>()
+    // Honest per-frame reuse accounting: the distinct nodes that inherited a phase this frame.
+    // Cleared when a frame begins so a ledger can never read a stale count.
+    private let reusedNodeIds = HashSet<String>()
     private var frameFull = false
     private var frameReason = "none"
     private var pendingFull = true
@@ -299,6 +302,7 @@ protected class RetainedUiRuntime {
         addedDependencyKeys.clear()
         phases.clear()
         frameDamage.clear()
+        reusedNodeIds.clear()
         for (value in pendingDamage) { frameDamage.add(value) }
         pendingDamage.clear()
         frameFull = pendingFull || !hasCommittedFrame
@@ -360,7 +364,12 @@ protected class RetainedUiRuntime {
         }
         let reusable = node.phaseComplete[index] && !node.phaseDirty(index) &&
             node.phaseInputs[index] == inputCode
-        if (reusable) { retainPhaseDependencies(id, phase) }
+        if (reusable) {
+            retainPhaseDependencies(id, phase)
+            // Recorded at the decision point rather than inferred later: this is the frame's own
+            // evidence that a phase was inherited, which is what a ledger should report.
+            reusedNodeIds.add(id)
+        }
         phases.add(RetainedActivePhase(
             id, phase, inputCode, node.dirtyRevisions[index], reusable))
         RetainedPhaseDecision(id, phase, node.phaseGenerations[index], reusable)
@@ -468,6 +477,23 @@ protected class RetainedUiRuntime {
             case None => requestFull(reason + "-unknown-node")
         }
     }
+
+    /**
+     * Nodes that took part in this frame.
+     *
+     * This is the honest denominator for a retention ledger: the number of nodes the frame
+     * actually visited, not a per-kind guess. Reporting a reuse ratio whose denominator was
+     * invented per damage kind is worse than reporting no ratio.
+     */
+    public func visitedNodeCount(): Int64 { visitedNodes.size }
+
+    /**
+     * Distinct nodes that inherited at least one phase this frame instead of re-running it.
+     *
+     * Counted where the decision was made, not inferred from post-commit flags. Counted against
+     * `visitedNodeCount` this is a real reuse ratio rather than a guess.
+     */
+    public func reusedNodeCount(): Int64 { Int64(reusedNodeIds.size) }
 
     public func damage(): RetainedUiDamage {
         ensureFrame()

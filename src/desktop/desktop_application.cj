@@ -543,6 +543,9 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
     private var previousTick: UInt64
     private var wantsClose: Bool = false
     private var closed: Bool = false
+    // Set after the first completed pass so an opt-in idle policy can never skip a window that has
+    // not drawn yet, which would leave it blank forever.
+    private var hasStepped: Bool = false
 
     init(
         spec: WindowSpec,
@@ -698,6 +701,7 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
             if (captured) { captureDone = true }
         })
         if (ctx.shouldClose) { wantsClose = true }
+        hasStepped = true
         DesktopWindowStepReceipt(
             window.id,
             true,
@@ -783,6 +787,14 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
     func delay(ms: UInt32): Unit { window.delay(ms) }
 
     func currentTicks(): UInt64 { window.ticks() }
+
+    /** True when owner work is queued for this window's UI thread. */
+    func hasPendingOwnerWork(): Bool { uiOwnerQueue.hasPending() }
+
+    /** True once this window has completed its first pass. */
+    func hasEverStepped(): Bool { hasStepped }
+
+    func markStepped(): Unit { hasStepped = true }
 
     /**
      * Waits out the remainder of one display interval.
@@ -1184,6 +1196,27 @@ public class DesktopApplication <: Resource {
         receipt
     }
 
+    /** True when any managed window has queued owner work for this pass. */
+    private func pendingOwnerWork(): Bool {
+        for (session in managedWindows) {
+            if (session.hasPendingOwnerWork()) { return true }
+        }
+        false
+    }
+
+    /**
+     * True once at least one managed window has completed a pass.
+     *
+     * An idle policy must not skip before anything has drawn: a blank window that never renders
+     * would then look idle forever and never recover.
+     */
+    private func hasRenderedSomething(): Bool {
+        for (session in managedWindows) {
+            if (session.hasEverStepped()) { return true }
+        }
+        false
+    }
+
     public func pumpOne(): ?WindowDispatchReceipt {
         if (closed) { return None }
         match (runtime.pollEvent()) {
@@ -1328,7 +1361,17 @@ public class DesktopApplication <: Resource {
      * no longer holds a core. Callers that need their own pacing should drive `pump`/`step`
      * themselves, which this method has always allowed.
      */
-    public func run(): Unit {
+    public func run(): Unit { run(ManagedIdlePolicy()) }
+
+    /**
+     * Runs the managed loop under an explicit idle policy.
+     *
+     * The no-argument overload passes the default policy, which never skips: every pass renders,
+     * exactly as before. A caller that supplies `ManagedIdlePolicy(skipCleanWindows: true)` trades
+     * that guarantee for a cheap idle loop, and takes on the requirement that anything driving a
+     * rebuild announces itself through input, owner work or a frame request.
+     */
+    public func run(idlePolicy: ManagedIdlePolicy): Unit {
         if (closed) { return }
         if (guardKitEnabled()) {
             recordGuardKitEvent(GuardKitKind.Lifecycle, "app-run", correlation: "desktop")
@@ -1337,9 +1380,24 @@ public class DesktopApplication <: Resource {
         try {
             while (!closed && windows.sessionCount() > 0) {
                 let loopStart = if (managedWindows.isEmpty()) { UInt64(0) } else { managedWindows[0].currentTicks() }
-                let _ = pump()
+                let events = pump()
                 if (closed) { break }
-                let receipts = step()
+                // With the default policy `shouldRender` is unconditionally true, so this branch
+                // is the established loop. Only an opted-in policy can reach the skip, and only
+                // when no input, owner work or first draw is outstanding. The managed loop has no
+                // frame-request channel -- a multi-window session rebuilds on events and owner
+                // work -- so `frameRequested` is false here because there is nothing to ask for,
+                // not because the channel is ignored.
+                let receipts = if (idlePolicy.shouldRender(
+                    eventsWaiting: events.size > 0,
+                    ownersWaiting: pendingOwnerWork(),
+                    frameRequested: false,
+                    everRendered: hasRenderedSomething()
+                )) {
+                    step()
+                } else {
+                    Array<DesktopWindowStepReceipt>()
+                }
                 if (!closed) {
                     // A window that actually presented already waited on the display; only a pass
                     // that drew nothing needs a sleep to keep the loop off a full core.

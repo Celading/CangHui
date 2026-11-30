@@ -15,7 +15,9 @@ import sdl.system.SdlHintSetting
 import sdl.system.SdlHint
 import sdl.system.SdlHints
 import chui.core.{AnimationSpec, CursorShape, DeviceRotationTransition, RetainedUiDamage,
-    RetainedUiDamageKind, SemanticActionHandler, SemanticActionReceipt, SemanticActionRequest,
+    RetainedUiDamageKind, RetainedLedger, RetainedOptions, SemanticActionHandler,
+    SemanticActionReceipt,
+    SemanticActionRequest,
     SemanticInteractionPolicy, SemanticRuntime, SemanticRuntimeLimits, SemanticTreeDiff,
     RetainedBuildReceipt, SemanticTreeSnapshot, StateStore, Theme, ThemeTransition, UiContext, Widget, buildRetainedRoot,
     buildRoot, UiOwnerQueue, UiOwnerTaskHandler, UiOwnerTicket, currentStateGeneration, drawTooltip,
@@ -65,6 +67,10 @@ public class DesktopApp {
     private let frameGraphExecutor: SdlFrameGraphExecutor
     private let frameTrace = FrameTraceRecorder()
     private let frameGraphEnabled: Bool
+    // The application-facing retention configuration. `None` means the caller said nothing, in
+    // which case the historical environment switch still decides; `Some` is an explicit statement
+    // and the environment cannot override it.
+    private let retainedOptions: ?RetainedOptions
     private var frames: UInt64 = 0
     private var frameGraphSurfaceGeneration: Int64 = 0
     private var frameGraphSurfaceWidth: Int32 = -1
@@ -106,7 +112,8 @@ public class DesktopApp {
         semanticLimits!: SemanticRuntimeLimits = SemanticRuntimeLimits(),
         onSemanticAction!: SemanticActionHandler = {_ => false},
         applicationShell!: ?ApplicationShell = None,
-        accessibility!: ?DesktopAccessibilityFactory = None
+        accessibility!: ?DesktopAccessibilityFactory = None,
+        retainedOptions!: ?RetainedOptions = None
     ) {
         let resolvedCapture = match (capture) {
             case Some(request) => Some(request)
@@ -132,7 +139,14 @@ public class DesktopApp {
             window.renderer,
             clearColor: theme.bg,
             physicalPixelScale: window.scale * Float32(window.renderer.supersampleFactor()))
-        this.frameGraphEnabled = desktopFrameGraphRequested() || frameTrace.active()
+        this.retainedOptions = retainedOptions
+        this.frameGraphEnabled = match (retainedOptions) {
+            // An explicit option is the whole truth; the environment cannot re-enable retention
+            // behind a caller who asked for it off.
+            case Some(options) => options.resolvesFrameGraph(false) || frameTrace.active()
+            // No option given: keep the historical switch so existing tooling still works.
+            case None => desktopFrameGraphRequested() || frameTrace.active()
+        }
         this.resources.add(frameGraphExecutor)
         this.ctx.displayScale = window.scale
         this.ctx.fontScale = max(0.1, fontScale)
@@ -181,6 +195,48 @@ public class DesktopApp {
 
     /** Retained scene build transaction counters: commits, rollbacks and pending frames. */
     public func sceneBuildReceipt(): RetainedBuildReceipt { stateStore.retainedBuildReceipt() }
+
+    /**
+     * What retention did, read from the same object that decided whether it ran.
+     *
+     * An application that never supplied retention options still gets an answer rather than
+     * `None`: the ledger says retention is disabled, which is a different claim from "ran and
+     * reused nothing". Reporting zeros for a run that never happened would be indistinguishable
+     * from a real measurement.
+     */
+    public func retentionLedger(): ?RetainedLedger {
+        match (retainedOptions) {
+            case Some(options) => Some(options.ledger())
+            case None => None
+        }
+    }
+
+    /**
+     * Feeds one committed frame's damage into the ledger.
+     *
+     * The engine reports damage, not accounting, so the candidate/reuse split is derived here from
+     * the damage kind rather than invented per node. A `Full` frame has no reusable candidates, an
+     * `Empty` frame had candidates and reused all of them, and a `Bounded` frame reports the
+     * rectangles it could not prove clean as the invalidated share.
+     */
+    /**
+     * Feeds one committed frame's real accounting into the ledger.
+     *
+     * `eligible` is the number of nodes the frame visited and `reused` the number that inherited at
+     * least one phase instead of re-running it; `invalidated` is the remainder. These are counted
+     * rather than derived from the damage kind, because a per-kind guess would produce a reuse
+     * ratio whose denominator nobody measured.
+     */
+    private func recordRetentionFrame(damage: RetainedUiDamage): Unit {
+        match (retainedOptions) {
+            case Some(options) =>
+                let (visited, reused) = stateStore.retainedNodeCounts()
+                let invalidated = if (visited > reused) { visited - reused } else { Int64(0) }
+                options.recordFrame(
+                    eligible: visited, reused: reused, invalidated: invalidated, reason: damage.reason)
+            case None => ()
+        }
+    }
 
     /** Dispatches only a typed, revision-bound application action; no coordinates or keys exist. */
     public func dispatchSemanticAction(request: SemanticActionRequest): SemanticActionReceipt {
@@ -667,7 +723,9 @@ public class DesktopApp {
                     }
                     if (frameGraphEnabled) {
                         if (desktopFrameSurfaceUsable(viewportW, viewportH)) {
+                            let damage = stateStore.retainedDamage()
                             let _ = stateStore.finishRetainedFrame()
+                            recordRetentionFrame(damage)
                         } else {
                             stateStore.cancelRetainedFrame()
                         }

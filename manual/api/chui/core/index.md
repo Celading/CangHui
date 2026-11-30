@@ -14,6 +14,7 @@ UI 核心包：提供 [`Widget`](Widget.md) 接口和链式修饰器、栈/网�
 
 | 类型 | 说明 |
 |---|---|
+| `RetainedOptions` | 应用面向的保留配置：默认关闭，`enabled: true` 才启用有界子树保留；账本从同一对象读出。单页尚未拆分，见 [retained-rendering](../../../reference/retained-rendering.md)。 |
 | [`MotionValue`](MotionValue.md) | 同帧去重、可中断、遵循减少动效的保留数值轨道。 |
 | [`Animator`](Animator.md) | 按固定时长与 [`Easing`](Easing.md) 曲线把数值从当前位置补间到目标的动画器——CSS transition 与 SwiftUI/Compose `.animation(...)` 背后的模型。 |
 | [`Binding`](Binding.md) | 指向另一个可绑定值中某个字段的双向绑定，用 Bindable.project 创建。 |
@@ -78,6 +79,7 @@ UI 核心包：提供 [`Widget`](Widget.md) 接口和链式修饰器、栈/网�
 
 | 类型 | 说明 |
 |---|---|
+| `RetainedLedger` | 一帧保留的账本：`ran` 区分"没跑"与"跑了没复用"，计数自相矛盾时标 `inconsistent-ledger`。单页尚未拆分，见 [retained-rendering](../../../reference/retained-rendering.md)。 |
 | [`Corners`](Corners.md) | 背景四角的独立圆角半径，即 CSS 四值 `border-radius` 模型，按左上、右上、右下、左下排列。 |
 | [`ButtonAppearance`](ButtonStyle.md#buttonappearance) | ButtonStyle 返回的表面、前景、InkWell 与焦点圆角。 |
 | [`ButtonLayoutStyle`](ComponentTheme.md#buttonlayoutstyle) | 标题/slot Button 的默认内容内边距与最小尺寸。 |
@@ -127,6 +129,7 @@ UI 核心包：提供 [`Widget`](Widget.md) 接口和链式修饰器、栈/网�
 
 | 类型 | 说明 |
 |---|---|
+| `RetainedPolicy` | 保留力度：`Off` 与 `BoundedSubtree` 两态。整树保留刻意没有名字——本轮没有消费方证据支撑其语义。 |
 | [`Alignment`](Alignment.md) | 九宫格式的二维对齐，供 [`ZStack`](ZStack.md) 这类把子组件放进同一框架的容器定位不拉伸的子组件。 |
 | [`Axis`](Axis.md) | 布局方向轴：水平或垂直。 |
 | [`ButtonRole`](ButtonRole.md) | 按钮的语义角色：常规、主要或危险，决定主题为按钮生成的表面配色。 |

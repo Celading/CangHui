@@ -212,7 +212,8 @@ public import chui.core.SemanticNativeSnapshot
 public import chui.core.SemanticRuntime
 public import chui.core.SemanticRuntimeLimits
 public import chui.core.SemanticTreeDiff
-public import chui.core.{RetainedBuildReceipt, SceneDiffReceipt, sceneContentHash, sceneDiffReceipt}
+public import chui.core.{RetainedBuildReceipt, RetainedLedger, RetainedOptions, RetainedPolicy,
+    SceneDiffReceipt, sceneContentHash, sceneDiffReceipt}
 public import chui.core.SemanticTreeSnapshot
 public import chui.core.semanticActionName
 public import chui.core.semanticActionSourceName
@@ -409,6 +410,7 @@ public import chui.core.classifyIOSLayoutBreakpoint
 public import chui.component.componentApiVersion
 public import chui.desktop.DesktopApp
 public import chui.desktop.DesktopApplication
+public import chui.desktop.ManagedIdlePolicy
 public import chui.desktop.DesktopAccessibilityAction
 public import chui.desktop.DesktopAccessibilityAdapter
 public import chui.desktop.DesktopAccessibilityFactory

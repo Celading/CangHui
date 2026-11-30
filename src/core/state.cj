@@ -289,6 +289,11 @@ public class StateStore {
 
     protected func retainedDamage(): RetainedUiDamage { retainedUi.damage() }
 
+    /** Real per-frame node accounting for a retention ledger. */
+    protected func retainedNodeCounts(): (Int64, Int64) {
+        (retainedUi.visitedNodeCount(), retainedUi.reusedNodeCount())
+    }
+
     protected func finishRetainedFrame(): RetainedUiDamage {
         let result = retainedUi.finishFrame()
         if (retainedUi.lastFrameCommittedSuccessfully()) {

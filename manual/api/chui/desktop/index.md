@@ -19,6 +19,7 @@ import chui.desktop.*
 |---|---|
 | [`DesktopApp`](DesktopApp.md) | 桌面应用对象：拥有 SDL 窗口并运行帧循环——每帧从 [`run`](DesktopApp.md#run) 的界面构建函数重建组件树、布局、分发输入、绘制。 |
 | [`DesktopApplication`](DesktopApplication.md) | 一个 SDL event pump 下的多窗口 runtime，提供非阻塞 pump/step 与便利 run 循环。 |
+| `ManagedIdlePolicy` | 多窗口循环是否跳过干净一遍的策略。默认不跳过；开启后仍会在有输入、有 owner 工作、请求帧或首帧未画时渲染。单页尚未拆分，见 [retained-rendering](../../../reference/retained-rendering.md)。 |
 | [`DesktopCaptureRequest`](DesktopCaptureRequest.md) | 宿主与框架之间的一次稳定渲染采集请求。 |
 
 **接口**

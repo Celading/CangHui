@@ -322,6 +322,14 @@ typed `ComponentPackageDescriptor`, receive a `ComponentContext` with
   the core never installs glass, a compute backend or a symbol set. The rule is enforced by
   `scripts/check-package-boundary.py` and documented in
   [package boundaries](manual/reference/package-boundaries.md).
+- Retained rendering: off by default, every pass rebuilds. `RetainedOptions` opts a
+  `DesktopApp` into bounded subtree reuse, and `ManagedIdlePolicy` opts a multi-window
+  `DesktopApplication` into skipping provably clean passes. Both leave the default behaviour
+  unchanged and both are documented in
+  [retained rendering](manual/reference/retained-rendering.md).
+- Windows handoff: `scripts/prepare-windows-handoff.py` prepares the toolchain manifest,
+  build commands, fixture command and receipt shape for a host this machine cannot reach.
+  A prepared bundle is not platform evidence.
 - Optional style pack: `packages/style-liquid-glass` provides light/dark,
   regular/clear/vapor material recipes, SDR optical layers, deforming stock
   segmented lenses and accessibility fallbacks. The bounded `sdl-readback`
