@@ -102,6 +102,13 @@ func accessibilitySingleWindowOwnerScalePublishesMatchingLayoutAndGeometry(): Un
     app.queuePointerClick(20.0, 10.0)
     let _ = app.postToUi({=> app.setScaling(WindowScaleSettings(followSystem: false, zoom: 2.0)) })
     app.run({=> Button("Stretch", {=> activations.calls += 1 }).key("stretch") })
+    // logicalWidth is measured pixels divided by render scale, so it only equals the declared
+    // width when the backend honoured it. A fullscreen-only backend substitutes the display size
+    // and every assertion below would fail for a reason unrelated to layout.
+    match (declaredWindowSizeSkipReasonFor(app, 240, 120)) {
+        case Some(reason) => println("[desktop-accessibility] ${reason}"); return
+        case None => ()
+    }
     @Expect(backend.logicalWidth, backend.expectedWidth)
     @Expect(backend.expectedWidth, 120.0)
     @Expect(backend.closed)
@@ -118,6 +125,10 @@ func accessibilitySingleWindowFrameScalePublishesMatchingLayoutAndGeometry(): Un
     app.run({=> FrameHandler(onFrame: {_ =>
         app.setScaling(WindowScaleSettings(followSystem: false, zoom: 2.0))
     }) { Button("Stretch", {=> ()}).key("stretch") } })
+    match (declaredWindowSizeSkipReasonFor(app, 240, 120)) {
+        case Some(reason) => println("[desktop-accessibility] ${reason}"); return
+        case None => ()
+    }
     @Expect(backend.logicalWidth, backend.expectedWidth)
     @Expect(backend.expectedWidth, 120.0)
 }
@@ -128,13 +139,24 @@ func accessibilityManagedWindowFrameScalePublishesMatchingLayoutAndGeometry(): U
     let backend = AccessibilityGeometryRecorder()
     let app = DesktopApplication(accessibility: Some({_, _ => backend}))
     try {
-        let _ = app.openWindow(WindowSpec("Accessibility managed frame scale", 240, 120,
+        let windowId = app.openWindow(WindowSpec("Accessibility managed frame scale", 240, 120,
             vsync: false, highDpi: false, supersample: 1), {=>
             FrameHandler(onFrame: {_ =>
                 let _ = app.setWindowScaling(app.activeWindow().getOrThrow(),
                     WindowScaleSettings(followSystem: false, zoom: 2.0))
             }) { Button("Stretch", {=> ()}).key("stretch") }
         })
+        // Same precondition as the single-window scale tests: a fullscreen-only backend took the
+        // display's size instead of 240x120, so measured-width assertions cannot hold here.
+        match (app.windowState(windowId)) {
+            case Some(state) =>
+                match (declaredWindowSizeSkipReason(240, 120, state.logicalWidth,
+                    state.logicalHeight, app.videoDriver(windowId) ?? "")) {
+                    case Some(reason) => println("[desktop-accessibility] ${reason}"); return
+                    case None => ()
+                }
+            case None => ()
+        }
         @Expect(backend.logicalWidth, backend.expectedWidth)
         @Expect(backend.expectedWidth, 120.0)
     } finally { app.close() }
@@ -262,6 +284,19 @@ private func accessibilityWindowTestSkipped(): Bool {
     false
 }
 
+/**
+ * Asks the running window whether anything built on a declared width can be asserted.
+ *
+ * Kept here rather than in each test so the ask width is read from one place and the reason string
+ * stays consistent across the three scale tests that share the same precondition.
+ */
+private func declaredWindowSizeSkipReasonFor(app: DesktopApp, askedWidth: Int32,
+    askedHeight: Int32): ?String {
+    let (measuredWidth, measuredHeight) = app.windowLogicalSize()
+    declaredWindowSizeSkipReason(askedWidth, askedHeight, measuredWidth, measuredHeight,
+        app.videoDriver())
+}
+
 @Test
 func desktopAppSetWindowSizeReflowsTheOwnedWindow(): Unit {
     if (accessibilityWindowTestSkipped()) { return }
@@ -280,6 +315,16 @@ func desktopAppSetWindowSizeReflowsTheOwnedWindow(): Unit {
         }) {
             ResizeLayoutProbe({rect => probe.observed = rect})
         }
+    }
+    // A fullscreen-only backend opens a real window and still refuses a windowed resize, so the
+    // assertions below cannot pass there no matter how correct the framework is. Ask the live
+    // backend before asserting: a skip that names its reason is honest, a silent pass is not.
+    match (windowedResizeSkipReason(240, 160, Int32(probe.observed.w), Int32(probe.observed.h),
+        app.videoDriver())) {
+        case Some(reason) =>
+            println("[desktop-accessibility] ${reason}")
+            return
+        case None => ()
     }
     @Expect(probe.observed.w, 240.0)
     @Expect(probe.observed.h, 160.0)

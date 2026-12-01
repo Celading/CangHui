@@ -936,7 +936,15 @@ protected func systemFontCandidatesFor(home: String): Array<String> {
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        // Fedora, RHEL and openEuler install fonts into flat per-family directories instead of
+        // the Debian/Ubuntu `truetype/<family>` and `opentype/<family>` layout above. Without
+        // these a stock openEuler host has 218 fonts registered with fontconfig and still fails
+        // text-backend init, because none of the paths above exist there.
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/google-noto/NotoSans-Regular.ttf"
     ]) {
         candidates.add(path)
     }

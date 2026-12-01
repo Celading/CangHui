@@ -423,6 +423,22 @@ private func nativeSmokeFailureCanSkip(detail: String): Bool {
         detail.contains("video driver"))
 }
 
+/**
+ * Whether a thrown failure is the backend refusing a capability it never offered.
+ *
+ * Separate from `nativeSmokeFailureCanSkip` on purpose. That one reasons about the environment
+ * ("headless CI can legitimately lack a window"), and because it trusts a `CI` variable it will
+ * excuse any error mentioning a video driver on a CI runner — which can hide a real defect. This
+ * one reasons about the observed failure instead: a named backend that is known to be
+ * fullscreen-only, plus the exact error SDL returns when it refuses a window operation.
+ *
+ * Both halves have to hold. A fullscreen-only backend failing for any other reason is still a
+ * failure, and a refusal on a backend that should support the operation is still a failure.
+ */
+private func fullscreenBackendRefusedCapability(detail: String, driver: String): Bool {
+    fullscreenOnlyVideoDriver(driver) && detail.contains("That operation is not supported")
+}
+
 private func runDesktopNativeDoubleWindowSmoke(): DesktopNativeSmokeReceipt {
     match (configuredNativeSmokeSkip()) {
         case Some(reason) => return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped,
@@ -526,6 +542,18 @@ private func runDesktopNativeDoubleWindowSmoke(): DesktopNativeSmokeReceipt {
         let untouchedSecond = app.windowState(second).getOrThrow()
         if (!didResize || !didSyncResize || !resize.ok || resizedFirst.logicalWidth != 240 || resizedFirst.logicalHeight != 150 ||
             untouchedSecond.logicalWidth != 180 || untouchedSecond.logicalHeight != 140) {
+            // Two different things can land here and they must not be merged. Either a resize
+            // crossed into the wrong window (a real defect), or the backend never applied a
+            // windowed size at all because it is fullscreen-only. Check which before reporting.
+            let firstDriver = app.videoDriver(first) ?? ""
+            let secondDriver = app.videoDriver(second) ?? ""
+            if (fullscreenOnlyVideoDriver(firstDriver) || fullscreenOnlyVideoDriver(secondDriver)) {
+                app.close()
+                return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped,
+                    "window-resize-unsupported-backend",
+                    "video driver '${firstDriver}' is fullscreen-only; measured " +
+                        "${resizedFirst.logicalWidth}x${resizedFirst.logicalHeight} for a 240x150 request")
+            }
             app.close()
             return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
                 "window-resize-isolation-failed", "resize escaped its exact WindowId")
@@ -842,6 +870,9 @@ private func runWindowPositionClosedWindowSmoke(): DesktopNativeSmokeReceipt {
         case None => ()
     }
     var application: ?DesktopApplication = None
+    // Declared outside the try so the catch branch can still name the window whose backend refused
+    // the operation. A failure inside the try is exactly when that answer matters.
+    var probedWindow: ?WindowId = None
     try {
         let app = DesktopApplication()
         application = Some(app)
@@ -851,10 +882,21 @@ private func runWindowPositionClosedWindowSmoke(): DesktopNativeSmokeReceipt {
         let second = app.openWindow(
             WindowSpec("position second", 140, 100, vsync: false, supersample: 1),
             { => VStack { Label("second") } }, semanticWindowId: "position-two")
+        probedWindow = Some(second)
         // A live window answers truthfully in both directions.
         let movedLive = app.setWindowPosition(second, 25, 35)
         let readLive = app.windowPosition(second)
         if (!movedLive || readLive.isNone()) {
+            // A fullscreen-only backend does not implement positioning: SDL answers "That
+            // operation is not supported". That is a backend capability gap, not a framework
+            // defect, so it is recorded as a named skip rather than a failure — which also keeps
+            // it from being mistaken for a pass.
+            let driver = app.videoDriver(second) ?? ""
+            if (fullscreenOnlyVideoDriver(driver)) {
+                return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped,
+                    "position-unsupported-backend",
+                    "video driver '${driver}' is fullscreen-only and refuses window positioning")
+            }
             return DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
                 "position-live-window-rejected", "a live managed window refused a position change")
         }
@@ -895,12 +937,23 @@ private func runWindowPositionClosedWindowSmoke(): DesktopNativeSmokeReceipt {
         DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Passed, "passed-window-position-closed-window",
             "live, closed and unknown WindowIds each answered for exactly their own window")
     } catch (error: Exception) {
+        // Ask the live window which backend it is on before closing it: a fullscreen-only backend
+        // refuses positioning outright, and that refusal must be recorded as a named skip rather
+        // than reported as the framework rejecting a legal call.
+        let driver = match ((application, probedWindow)) {
+            case (Some(handle), Some(id)) => handle.videoDriver(id) ?? ""
+            case _ => ""
+        }
         match (application) {
             case Some(handle) => try { handle.close() } catch (_: Exception) { () }
             case None => ()
         }
         if (nativeSmokeFailureCanSkip(error.message)) {
             DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped, "skipped-headless-runtime", error.message)
+        } else if (fullscreenBackendRefusedCapability(error.message, driver)) {
+            DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Skipped,
+                "skipped-unsupported-backend",
+                "video driver '${driver}' is fullscreen-only: ${error.message}")
         } else {
             DesktopNativeSmokeReceipt(DesktopNativeSmokeStatus.Failed,
                 "window-position-closed-window-failed", error.message)

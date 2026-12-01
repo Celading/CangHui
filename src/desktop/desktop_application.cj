@@ -528,6 +528,15 @@ protected func executeManagedSharedFrameTerminal(
  */
 private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindowInputSession & Resource {
     private let window: SdlWindow
+    /**
+     * The backend captured while this window was alive.
+     *
+     * SDL reports the current video driver from process-global state that is cleared when video
+     * shuts down, so a lookup after the window closes returns an empty string. Callers that need
+     * to explain why a window operation failed would then see "no backend" instead of "a backend
+     * that cannot do this". Capture it once, while the answer is real.
+     */
+    private let capturedVideoDriver: String
     private let ctx: UiContext
     private let inputAnchor = TextInputAnchorState()
     private let stateStore = StateStore()
@@ -571,6 +580,7 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
                 handler: onSemanticAction)
         }
         this.window = SdlWindow(spec, textInput: false)
+        this.capturedVideoDriver = this.window.videoDriver()
         this.ctx = UiContext(window.renderer, theme)
         this.ctx.displayScale = window.scale
         this.ctx.fontScale = fontScale
@@ -809,6 +819,12 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
         if (elapsed < budget) {
             window.delay(UInt32(budget - elapsed))
         }
+    }
+
+    /** The backend this session's window actually initialized. */
+    func videoDriver(): String {
+        let live = window.videoDriver()
+        if (!live.isEmpty()) { live } else { capturedVideoDriver }
     }
 
     func stateReceipt(): DesktopWindowStateReceipt {
@@ -1152,6 +1168,20 @@ public class DesktopApplication <: Resource {
     public func windowState(id: WindowId): ?DesktopWindowStateReceipt {
         match (findManagedWindow(id)) {
             case Some(session) => Some(session.stateReceipt())
+            case None => None
+        }
+    }
+
+    /**
+     * Returns the video backend one managed window actually initialized.
+     *
+     * Backends differ in what a window can do: a fullscreen-only backend such as `kmsdrm` opens a
+     * real window and still refuses a windowed size. Callers that depend on a window being the
+     * size they asked for have to know this before asserting anything.
+     */
+    public func videoDriver(id: WindowId): ?String {
+        match (findManagedWindow(id)) {
+            case Some(session) => Some(session.videoDriver())
             case None => None
         }
     }

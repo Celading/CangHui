@@ -48,6 +48,16 @@ private let HIDDEN_RESIDENT_POLL_MS: UInt32 = UInt32(50)
  */
 public class DesktopApp {
     private let window: SdlWindow
+    /**
+     * The backend captured while the window was alive.
+     *
+     * SDL reports the current video driver from process-global state that is cleared once video is
+     * shut down, so asking after `run` returns yields an empty string. Measured on an openEuler
+     * host: `videoDriver()` returns `kmsdrm` inside the frame loop and `""` immediately after the
+     * loop exits. Caching it at construction keeps the answer available to post-run diagnostics,
+     * which is exactly when a test needs to explain a failed assertion.
+     */
+    private let capturedVideoDriver: String
     private let ctx: UiContext
     private let resolvedPacing: ResolvedFramePacing
     private let resources = ArrayList<Resource>()
@@ -126,6 +136,7 @@ public class DesktopApp {
         }
         debugUiScript.requireWindow(semanticWindowId)
         this.window = configuredWindow(spec, metadata, hints)
+        this.capturedVideoDriver = this.window.videoDriver()
         this.applicationShell = applicationShell
         this.ctx = UiContext(window.renderer, theme)
         let actionRouter = DesktopSemanticActionRouter(this.ctx, fallback: onSemanticAction)
@@ -395,6 +406,37 @@ public class DesktopApp {
     /** Returns a snapshot of the current native window flags. */
     public func windowFlags(): WindowFlags {
         window.windowFlags()
+    }
+
+    /**
+     * Returns the video backend the running window actually initialized.
+     *
+     * This is the backend that was really started, not the `SDL_VIDEODRIVER` hint that was asked
+     * for; a request for one backend can be satisfied by another. It is empty before the window
+     * exists, because SDL only resolves a backend once an application initializes video.
+     *
+     * Callers need it because backends differ in what a window can do. A fullscreen-only backend
+     * such as `kmsdrm` opens a real window and still refuses a windowed resize, so code that
+     * depends on that capability has to know which backend it is on before asserting anything.
+     */
+    public func videoDriver(): String {
+        // Prefer the live answer while video is up; fall back to the captured one once it is not.
+        // SDL clears its current-driver state on shutdown, so a post-run caller would otherwise
+        // get an empty string and every backend check would silently answer "not fullscreen".
+        let live = window.videoDriver()
+        if (!live.isEmpty()) { live } else { capturedVideoDriver }
+    }
+
+    /**
+     * Returns the window's current logical size as the backend reports it.
+     *
+     * Distinct from the size asked for at creation: a fullscreen-only backend ignores that and
+     * takes the display's size. Comparing the two tells a caller whether anything built on a
+     * declared width can be asserted here.
+     */
+    public func windowLogicalSize(): (Int32, Int32) {
+        let metrics = window.currentMetrics()
+        (metrics.logicalWidth, metrics.logicalHeight)
     }
 
     /** Keeps the owned window above normal application windows when supported. */
