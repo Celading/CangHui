@@ -41,6 +41,7 @@ LOCAL_ONLY: dict[str, str] = {
     "bash scripts/verify-privileged-release-exclusion.sh": "builds release and debug binaries",
     "bash scripts/verify-platform-diagnostics-exclusion.sh": "builds release and debug binaries",
     "python3 scripts/check-package-boundary.py": "reads manifests only",
+    "python3 scripts/test-package-independence.py": "builds every optional package independently",
 }
 
 COMMAND_RE = re.compile(r"^(?:python3|bash|find|git)\s+\S.*$")

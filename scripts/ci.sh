@@ -117,6 +117,7 @@ step "cuic build + test"
 # the documentation still says the right thing.
 step "package boundary"
 python3 scripts/check-package-boundary.py
+python3 scripts/test-package-independence.py
 
 step "source-owned package matrix"
 bash scripts/test-chui-matrix.sh packages

@@ -17,13 +17,17 @@
 `scripts/check-package-boundary.py` 读 manifest 执行这条规则，所以悄悄新增的依赖会让构建失败，
 而不是靠审阅者恰好发现。
 
+`scripts/test-package-independence.py` 另用独立 target 逐个构建可选包。它区分“源码独立构建成功”
+与“被声明的外部原生供给阻塞”。Scene3D 需要
+`CANGHUI_SCENE3D_BGFX_MACOS_NATIVE_DIR`；没有该目录时只检查源码，不声称独立构建完成。
+
 ## 哪些是可选
 
 | 包 | 性质 | 依赖核心 | 可独立安装 |
 | --- | --- | --- | --- |
 | `packages/kit` | 设计系统与控件组合 | 是 | 是 |
 | `packages/style-liquid-glass` | 可选视觉模块，实验性 | 是 | 是 |
-| `packages/scene3d-bgfx` | 可选计算/渲染后端 | 是 | 是 |
+| `packages/scene3d-bgfx` | 可选计算/渲染后端 | 是 | 源码可独立检查；需原生供给 |
 | `packages/symbol-ant` | 符号集 | 是 | 是 |
 | `packages/symbol-arco` | 符号集 | 是 | 是 |
 | `packages/symbol-material` | 符号集 | 是 | 是 |
@@ -79,6 +83,7 @@ Liquid Glass **可选且实验性**。它不是默认主题，不在核心依赖
 
 ```bash
 python3 scripts/check-package-boundary.py
+python3 scripts/test-package-independence.py
 ```
 
 它打印读到的依赖图，并在下列任一情况失败：
@@ -92,4 +97,6 @@ python3 scripts/check-package-boundary.py
 
 - 门只读 manifest 与 import。它**不**证明某个模块在每个平台可用——那需要模块自己拥有的
   平台回执。
+- 独立构建证明包自身源码与 path 依赖能隔离编译；声明为必需的原生 provider 缺失时，
+  它不证明该平台的运行时可用。
 - 新增可选包必须先加进门的表里，边界声明才覆盖它。

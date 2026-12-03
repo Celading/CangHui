@@ -16,13 +16,18 @@ every product would carry it, and no consumer could opt out.
 `scripts/check-package-boundary.py` reads the manifests and enforces it, so a quiet addition fails
 the build rather than depending on a reviewer noticing.
 
+`scripts/test-package-independence.py` separately builds every optional package in its own target
+directory. It distinguishes a compiled package from a package blocked on declared external native
+supply. Scene3D requires `CANGHUI_SCENE3D_BGFX_MACOS_NATIVE_DIR`; without that directory its
+source is checked but no independent build is claimed.
+
 ## What is optional
 
 | Package | Kind | Depends on core | Independently installable |
 | --- | --- | --- | --- |
 | `packages/kit` | design-system and control composition | yes | yes |
 | `packages/style-liquid-glass` | optional visual module, experimental | yes | yes |
-| `packages/scene3d-bgfx` | optional compute/render backend | yes | yes |
+| `packages/scene3d-bgfx` | optional compute/render backend | yes | source-ready; native supply required |
 | `packages/symbol-ant` | symbol set | yes | yes |
 | `packages/symbol-arco` | symbol set | yes | yes |
 | `packages/symbol-material` | symbol set | yes | yes |
@@ -81,6 +86,7 @@ A module may not introduce a licence the core does not already carry without its
 
 ```bash
 python3 scripts/check-package-boundary.py
+python3 scripts/test-package-independence.py
 ```
 
 It prints the graph it read and fails on any of:
@@ -94,4 +100,6 @@ It prints the graph it read and fails on any of:
 
 - The gate reads manifests and imports. It does not prove a module is *usable* on every platform;
   that needs the platform receipt each module owns.
+- An independent build proves the package's own source and path dependencies compile in isolation.
+  It does not prove a platform runtime when an explicitly declared native provider is absent.
 - A new optional package must be added to the gate's table before the boundary claim covers it.
