@@ -1,6 +1,6 @@
 package chui.core
 
-import sdl.{Color, FrameInfo, MouseButton, Rect, Renderer, UiEvent}
+import sdl.{DrawIrCommand, FrameInfo, MouseButton, Rect, Renderer, UiEvent}
 
 /**
  * Device-free widget runtime for embedded hosts.
@@ -15,6 +15,15 @@ public class MobileWidgetRuntime {
     private let stateStore = StateStore()
     private let ctx: UiContext
     private var body: ?(() -> Unit) = None
+    private var retainedSceneStaticPaint: ?((UiContext) -> Unit) = None
+    private var retainedSceneDynamicPaint: ?((UiContext) -> Unit) = None
+    private var retainedSceneKey: ?MobileSceneCacheKey = None
+    private var retainedScenePersistent = false
+    private var retainedSceneSurfaceGeneration: UInt64 = UInt64.Max
+    private var retainedSceneCommands: Array<DrawIrCommand> = []
+    private var retainedSceneCommandsOverride: ?Array<DrawIrCommand> = None
+    private var retainedSceneReceiptValue = MobileSceneCacheReceipt(
+        MobileSceneCacheStatus.Built, "", "", 0, 0, 0)
     private var root: ?Widget = None
     private var viewportWidth: Float32 = 0.0
     private var viewportHeight: Float32 = 0.0
@@ -88,6 +97,7 @@ public class MobileWidgetRuntime {
      */
     public func setSurfaceGeneration(generation: UInt64): Unit {
         frameGate.setSurfaceGeneration(generation)
+        retainedSceneSurfaceGeneration = UInt64.Max
     }
 
     public func surfaceGeneration(): UInt64 { frameGate.surfaceGeneration() }
@@ -152,10 +162,57 @@ public class MobileWidgetRuntime {
     /** Installs the application view builder; safe to call once per app. */
     public func setBody(value: () -> Unit): Unit {
         this.body = value
+        clearRetainedScene()
         renderer.clearDrawIr()
     }
 
     public func hasBody(): Bool { body.isSome() }
+
+    /**
+     * Installs a reusable static scene plus a per-frame dynamic sheet.
+     *
+     * `key` describes every non-surface input that changes the static pixels. Active lyric
+     * selection and progress remain in `dynamic`; those product decisions never move into the
+     * framework. A surface-generation change is added here by the runtime.
+     */
+    public func setRetainedScene(
+        key: MobileSceneCacheKey,
+        body: () -> Unit,
+        staticPaint: (UiContext) -> Unit,
+        dynamicPaint: (UiContext) -> Unit,
+        persistent!: Bool = false
+    ): Unit {
+        let mounted = retainedSceneKey.isSome()
+        this.body = Some(body)
+        this.retainedSceneStaticPaint = Some(staticPaint)
+        this.retainedSceneDynamicPaint = Some(dynamicPaint)
+        this.retainedScenePersistent = persistent
+        if (!mounted) {
+            this.retainedSceneSurfaceGeneration = UInt64.Max
+            this.retainedSceneCommands = []
+            this.retainedSceneCommandsOverride = None
+            this.retainedSceneReceiptValue = MobileSceneCacheReceipt(
+                MobileSceneCacheStatus.Built, "", "", frameGate.surfaceGeneration(), 0, 0,
+                keyValue: None<MobileSceneCacheKey>)
+        }
+        this.retainedSceneKey = Some(key)
+    }
+
+    /** The latest static command-layer cache decision. It never implies GPU target reuse. */
+    public func retainedSceneReceipt(): MobileSceneCacheReceipt { retainedSceneReceiptValue }
+
+    private func clearRetainedScene(): Unit {
+        retainedSceneStaticPaint = None
+        retainedSceneDynamicPaint = None
+        retainedSceneKey = None
+        retainedScenePersistent = false
+        retainedSceneSurfaceGeneration = UInt64.Max
+        retainedSceneCommands = []
+        retainedSceneCommandsOverride = None
+        retainedSceneReceiptValue = MobileSceneCacheReceipt(
+            MobileSceneCacheStatus.Built, "", "", frameGate.surfaceGeneration(), 0, 0,
+            keyValue: None<MobileSceneCacheKey>)
+    }
 
     public func lastFrameCount(): Int64 { frameCount }
 
@@ -386,7 +443,33 @@ public class MobileWidgetRuntime {
         // that cannot measure its own frame has nothing to report but a guess, and the consumer
         // proved that guessing produces an authoritative-looking number nobody can check.
         var mark = clock.nowNanos()
-        let widget = buildRoot(builder, stateStore)
+        let sceneKey = retainedSceneKey
+        let retainedMode = sceneKey.isSome()
+        var staticCommandCount: Int64 = 0
+        var reusedStatic = false
+        let widget = if (retainedMode) {
+            let key = sceneKey.getOrThrow()
+            let previous = retainedSceneReceiptValue
+            let previousKey = previous.keyValue
+            let reason = if (retainedSceneSurfaceGeneration != frameGate.surfaceGeneration()) {
+                "surface"
+            } else if (previousKey.isNone()) {
+                "initial"
+            } else {
+                previousKey.getOrThrow().invalidationReason(key)
+            }
+            reusedStatic = reason.isEmpty() && !retainedSceneCommands.isEmpty() &&
+                retainedScenePersistent
+            retainedSceneReceiptValue = MobileSceneCacheReceipt(
+                if (reusedStatic) { MobileSceneCacheStatus.Reused }
+                else if (previousKey.isNone()) { MobileSceneCacheStatus.Built }
+                else { MobileSceneCacheStatus.Invalidated },
+                reason, key.cacheKey(), frameGate.surfaceGeneration(), 0, 0, keyValue: Some(key))
+            retainedSceneSurfaceGeneration = frameGate.surfaceGeneration()
+            buildRoot(builder, stateStore)
+        } else {
+            buildRoot(builder, stateStore)
+        }
         root = Some(widget)
         let afterBuild = clock.nowNanos()
         phases.add(FramePhase.Build, afterBuild - mark)
@@ -410,7 +493,42 @@ public class MobileWidgetRuntime {
         let afterBegin = clock.nowNanos()
         phases.add(FramePhase.Begin, afterBegin - mark)
         mark = afterBegin
-        widget.draw(ctx)
+        if (retainedMode) {
+            if (!reusedStatic) {
+                let staticStart = Int64(renderer.drawIr().size)
+                retainedSceneStaticPaint.getOrThrow()(ctx)
+                let staticEnd = Int64(renderer.drawIr().size)
+                staticCommandCount = staticEnd - staticStart
+                retainedSceneCommands = mobileSceneCommandRange(
+                    renderer.drawIr(), staticStart, staticEnd)
+                retainedSceneCommandsOverride = None
+            }
+            let beforeDynamic = Int64(renderer.drawIr().size)
+            retainedSceneDynamicPaint.getOrThrow()(ctx)
+            let captured = renderer.drawIr()
+            let dynamicCount = Int64(captured.size) - beforeDynamic
+            if (reusedStatic) {
+                let merged = mergeMobileSceneCommands(captured, retainedSceneCommands)
+                retainedSceneCommandsOverride = Some(merged)
+                retainedSceneReceiptValue = MobileSceneCacheReceipt(
+                    MobileSceneCacheStatus.Reused,
+                    retainedSceneReceiptValue.invalidationReason,
+                    retainedSceneReceiptValue.key,
+                    retainedSceneReceiptValue.surfaceGeneration,
+                    Int64(retainedSceneCommands.size), max(Int64(0), dynamicCount),
+                    keyValue: retainedSceneReceiptValue.keyValue)
+            } else {
+                retainedSceneReceiptValue = MobileSceneCacheReceipt(
+                    retainedSceneReceiptValue.status,
+                    retainedSceneReceiptValue.invalidationReason,
+                    retainedSceneReceiptValue.key,
+                    retainedSceneReceiptValue.surfaceGeneration,
+                    staticCommandCount, max(Int64(0), dynamicCount),
+                    keyValue: retainedSceneReceiptValue.keyValue)
+            }
+        } else {
+            widget.draw(ctx)
+        }
         renderer.endScene()
         let afterTree = clock.nowNanos()
         phases.add(FramePhase.Tree, afterTree - mark)
@@ -418,7 +536,7 @@ public class MobileWidgetRuntime {
         // with no supersampled resolve stage, so a nonzero value here would be invented.
         phases.completeFrame()
         frameCountMeasured += 1
-        drawIrReport(width, height)
+        drawIrReport(width, height, retainedMode: retainedMode)
     }
 
     private func invalidViewportReport(): String {
@@ -441,8 +559,12 @@ public class MobileWidgetRuntime {
         "{\"protocol\":\"canghui.native-scene.v0\",\"ok\":false,\"error\":\"no-body\"}"
     }
 
-    private func drawIrReport(width: Float32, height: Float32): String {
-        let commands = renderer.drawIr()
+    private func drawIrReport(width: Float32, height: Float32, retainedMode!: Bool = false): String {
+        let commands = if (retainedMode && retainedSceneCommandsOverride.isSome()) {
+            retainedSceneCommandsOverride.getOrThrow()
+        } else {
+            renderer.drawIr()
+        }
         let out = StringBuilder()
         out.append("{\"protocol\":\"canghui.native-scene.v0\",")
         out.append("\"name\":\"canghui.mobile-widgets\",\"ok\":true,\"frames\":[{\"width\":")
@@ -458,7 +580,16 @@ public class MobileWidgetRuntime {
             out.append(commands[index].toJson())
             index += 1
         }
-        out.append("],\"actions\":[]}]}")
+        out.append("],\"actions\":[]")
+        if (retainedMode) {
+            out.append(",\"retainedScene\":")
+            let receiptScale = match (retainedSceneReceiptValue.keyValue) {
+                case Some(key) => key.displayScale
+                case None => 1.0f32
+            }
+            out.append(retainedSceneReceiptValue.toJson(displayScale: receiptScale))
+        }
+        out.append("}]}")
         out.toString()
     }
 }

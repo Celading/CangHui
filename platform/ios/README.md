@@ -177,6 +177,18 @@ the input event exactly once, while the buffer-copy callback receives the
 `none` event and snapshots the resulting state. Render functions must keep a
 `none` event side-effect free.
 
+The retained-scene path keeps the static command range separate from the
+dynamic suffix. A cache hit copies the prior static bitmap and replays only the
+dynamic suffix; a cache miss paints the static range once into its retained
+bitmap and once into the complete output. Clip depth belongs to one context and
+cannot leak across that boundary. Before submitting a full-frame blit, the
+presenter checks that the acquired drawable has the same pixel dimensions as
+the rasterized texture and rebuilds on mismatch.
+
+`scripts/verify-ios-native-scene-surface.sh` compiles this presenter for both
+simulator and device targets. That proves source compatibility only. Flicker
+acceptance requires continuous frames from the physical device.
+
 ## Product Consumer Sample
 
 `platform/ios/product` is a reference product application shell. It owns the

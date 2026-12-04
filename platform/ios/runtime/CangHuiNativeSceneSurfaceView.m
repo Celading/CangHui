@@ -7,9 +7,14 @@
 #include <stdint.h>
 
 #import "CangHuiNativeSceneSurfaceView.h"
+#import "CangHuiNativeSceneRange.h"
 #import "CangHuiRuntimeBootstrap.h"
 
 static const int64_t CangHuiNativeSceneTaskTimeoutNanos = 5000000000LL;
+static const NSUInteger CangHuiNativeSceneMaxSurfacePixels = 16 * 1024 * 1024;
+static const NSUInteger CangHuiNativeSceneSourceTextureCount = 2;
+static const char *CangHuiNativeSceneRetainedStaticEnvironment =
+    "CANGHUI_IOS_RETAINED_STATIC_LAYER";
 
 typedef struct CangHuiNativeSceneRenderArguments {
     CangHuiNativeSceneRenderFunction renderFunction;
@@ -261,6 +266,43 @@ static void CangHuiSceneDrawCommand(
     }
 }
 
+typedef struct CangHuiSceneContextState {
+    CGContextRef context;
+    NSInteger clipDepth;
+} CangHuiSceneContextState;
+
+static void CangHuiSceneCloseContextState(CangHuiSceneContextState *state) {
+    if (state->context == NULL) {
+        return;
+    }
+    while (state->clipDepth > 0) {
+        CGContextRestoreGState(state->context);
+        state->clipDepth -= 1;
+    }
+}
+
+static void CangHuiSceneDrawCommands(
+    CangHuiSceneContextState *state,
+    NSArray<NSDictionary *> *commands,
+    NSUInteger start,
+    NSUInteger end
+) {
+    for (NSUInteger index = start; index < end; index += 1) {
+        NSDictionary *command = commands[index];
+        if ([command isKindOfClass:NSDictionary.class]) {
+            CangHuiSceneDrawCommand(state->context, command, &state->clipDepth);
+        }
+    }
+}
+
+static BOOL CangHuiSceneBlitMatches(
+    id<MTLTexture> source,
+    id<MTLTexture> destination
+) {
+    return CangHuiSceneBlitDimensionsMatch(
+        source.width, source.height, destination.width, destination.height);
+}
+
 @interface CangHuiNativeSceneSurfaceView ()
 @property(nonatomic, assign) CangHuiNativeSceneRenderFunction canghuiRenderFunction;
 @property(nonatomic, assign) BOOL canghuiSceneDirty;
@@ -270,6 +312,21 @@ static void CangHuiSceneDrawCommand(
 @property(nonatomic, readwrite) int64_t canghuiLatestInputCount;
 @property(nonatomic, copy, readwrite) NSString *canghuiLatestSelectedAction;
 @property(nonatomic, copy, readwrite, nullable) NSData *canghuiLatestSceneReport;
+@property(nonatomic, assign) NSUInteger canghuiStaticCachePixelWidth;
+@property(nonatomic, assign) NSUInteger canghuiStaticCachePixelHeight;
+@property(nonatomic, assign) CGFloat canghuiStaticCacheScale;
+@property(nonatomic, copy, nullable) NSString *canghuiStaticCacheKey;
+@property(nonatomic, strong, nullable) NSData *canghuiStaticLayerPixels;
+@property(nonatomic, assign) BOOL canghuiStaticPixelsCurrent;
+@property(nonatomic, strong, nullable) NSMutableData *canghuiReusableRasterPixels;
+@property(nonatomic, assign) CGContextRef canghuiReusableRasterContext;
+@property(nonatomic, assign) NSUInteger canghuiRasterPixelWidth;
+@property(nonatomic, assign) NSUInteger canghuiRasterPixelHeight;
+@property(nonatomic, assign) CGFloat canghuiRasterScale;
+@property(nonatomic, strong) NSMutableArray *canghuiSourceTextures;
+@property(nonatomic, strong) NSMutableIndexSet *canghuiSourceTexturesInFlight;
+@property(nonatomic, assign) NSUInteger canghuiNextSourceTextureIndex;
+@property(nonatomic, assign) NSUInteger canghuiSourceTextureEpoch;
 @end
 
 @implementation CangHuiNativeSceneSurfaceView
@@ -283,9 +340,18 @@ static void CangHuiSceneDrawCommand(
         _canghuiSceneDirty = YES;
         _canghuiPendingSceneEvents = [NSMutableArray array];
         _canghuiLatestSelectedAction = @"";
+        _canghuiSourceTextures = [NSMutableArray arrayWithCapacity:CangHuiNativeSceneSourceTextureCount];
+        _canghuiSourceTexturesInFlight = [NSMutableIndexSet indexSet];
         self.canghuiMetalLayer.framebufferOnly = NO;
     }
     return self;
+}
+
+- (void)dealloc {
+    if (_canghuiReusableRasterContext != NULL) {
+        CGContextRelease(_canghuiReusableRasterContext);
+        _canghuiReusableRasterContext = NULL;
+    }
 }
 
 - (void)layoutSubviews {
@@ -398,6 +464,8 @@ static void CangHuiSceneDrawCommand(
 
 - (BOOL)canghuiDecodeSceneReport:(NSData *)reportData
     intoContext:(CGContextRef)context
+    staticContext:(nullable CGContextRef)staticContext
+    destinationHasStaticPixels:(BOOL)destinationHasStaticPixels
     commandCount:(NSUInteger *)commandCount {
     NSError *error = nil;
     NSDictionary *report = [NSJSONSerialization JSONObjectWithData:reportData options:0 error:&error];
@@ -407,15 +475,40 @@ static void CangHuiSceneDrawCommand(
     if (error != nil || ![commands isKindOfClass:NSArray.class] || commands.count == 0) {
         return NO;
     }
-    NSInteger clipDepth = 0;
-    for (NSDictionary *command in commands) {
-        if ([command isKindOfClass:NSDictionary.class]) {
-            CangHuiSceneDrawCommand(context, command, &clipDepth);
+    NSDictionary *receipt = [frame[@"retainedScene"] isKindOfClass:NSDictionary.class]
+        ? frame[@"retainedScene"] : nil;
+    NSNumber *staticCountValue = [receipt[@"staticCommandCount"] isKindOfClass:NSNumber.class]
+        ? receipt[@"staticCommandCount"] : nil;
+    NSUInteger staticCount = staticCountValue == nil ? 0 :
+        MIN((NSUInteger)MAX(0LL, staticCountValue.longLongValue), commands.count);
+    NSString *cacheKey = [receipt[@"key"] isKindOfClass:NSString.class] ? receipt[@"key"] : nil;
+    BOOL retainedScene = cacheKey != nil && staticCount > 0 &&
+        CangHuiSceneRetainedStaticLayerEnabled(
+            getenv(CangHuiNativeSceneRetainedStaticEnvironment));
+    BOOL buildStaticLayer = retainedScene && staticContext != NULL;
+    BOOL skipStaticPrefix = retainedScene && destinationHasStaticPixels;
+    NSUInteger staticPrefixEnd = CangHuiSceneStaticPrefixEnd(
+        commands.count, (long long)staticCount);
+    CangHuiSceneContextState destination = { context, 0 };
+    if (!retainedScene) {
+        CangHuiSceneDrawCommands(&destination, commands, 0, commands.count);
+        CangHuiSceneCloseContextState(&destination);
+    } else {
+        if (buildStaticLayer) {
+            // Static and dynamic ranges may carry independent clip stacks. The
+            // static range is recorded into its own bitmap and then replayed once
+            // into the complete output frame. Any clip left open belongs to that
+            // pass only and must never alter the dynamic range.
+            CangHuiSceneContextState staticState = { staticContext, 0 };
+            CangHuiSceneDrawCommands(&staticState, commands, 0, staticPrefixEnd);
+            CangHuiSceneCloseContextState(&staticState);
         }
-    }
-    while (clipDepth > 0) {
-        CGContextRestoreGState(context);
-        clipDepth -= 1;
+        if (!skipStaticPrefix) {
+            CangHuiSceneDrawCommands(&destination, commands, 0, staticPrefixEnd);
+        }
+        CangHuiSceneDrawCommands(
+            &destination, commands, staticPrefixEnd, commands.count);
+        CangHuiSceneCloseContextState(&destination);
     }
     self.canghuiLatestInputCount = [frame[@"inputCount"] longLongValue];
     NSString *selectedAction = frame[@"selectedAction"];
@@ -425,7 +518,96 @@ static void CangHuiSceneDrawCommand(
     if (commandCount != NULL) {
         *commandCount = commands.count;
     }
+    self.canghuiStaticPixelsCurrent = retainedScene && !skipStaticPrefix &&
+        (buildStaticLayer || destinationHasStaticPixels) &&
+        self.canghuiStaticLayerPixels != nil && self.canghuiStaticCacheKey != nil;
     return YES;
+}
+
+- (nullable NSMutableData *)canghuiPrepareReusableRasterAtWidth:(NSUInteger)pixelWidth
+    height:(NSUInteger)pixelHeight
+    scale:(CGFloat)scale {
+    if (!CangHuiSceneSurfacePixelsAdmissible(
+            pixelWidth, pixelHeight, CangHuiNativeSceneMaxSurfacePixels)) {
+        return nil;
+    }
+    if (self.canghuiReusableRasterPixels != nil &&
+        self.canghuiReusableRasterContext != NULL &&
+        self.canghuiRasterPixelWidth == pixelWidth &&
+        self.canghuiRasterPixelHeight == pixelHeight &&
+        fabs(self.canghuiRasterScale - scale) < 0.0001) {
+        return self.canghuiReusableRasterPixels;
+    }
+
+    if (self.canghuiReusableRasterContext != NULL) {
+        CGContextRelease(self.canghuiReusableRasterContext);
+        self.canghuiReusableRasterContext = NULL;
+    }
+    self.canghuiReusableRasterPixels = nil;
+    NSUInteger bytesPerRow = pixelWidth * 4;
+    NSMutableData *pixels = [NSMutableData dataWithLength:bytesPerRow * pixelHeight];
+    if (pixels == nil || pixels.length != bytesPerRow * pixelHeight) {
+        return nil;
+    }
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(
+        pixels.mutableBytes, pixelWidth, pixelHeight, 8, bytesPerRow, colorSpace,
+        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(colorSpace);
+    if (context == NULL) {
+        return nil;
+    }
+    CGContextScaleCTM(context, scale, scale);
+    CGContextTranslateCTM(context, 0.0, self.bounds.size.height);
+    CGContextScaleCTM(context, 1.0, -1.0);
+    self.canghuiReusableRasterPixels = pixels;
+    self.canghuiReusableRasterContext = context;
+    self.canghuiRasterPixelWidth = pixelWidth;
+    self.canghuiRasterPixelHeight = pixelHeight;
+    self.canghuiRasterScale = scale;
+    return pixels;
+}
+
+- (nullable id<MTLTexture>)canghuiAcquireSourceTextureAtWidth:(NSUInteger)pixelWidth
+    height:(NSUInteger)pixelHeight {
+    if (self.canghuiSourceTextures.count != CangHuiNativeSceneSourceTextureCount) {
+        self.canghuiSourceTextures = [NSMutableArray arrayWithCapacity:
+            CangHuiNativeSceneSourceTextureCount];
+        for (NSUInteger index = 0; index < CangHuiNativeSceneSourceTextureCount; index += 1) {
+            [self.canghuiSourceTextures addObject:NSNull.null];
+        }
+        [self.canghuiSourceTexturesInFlight removeAllIndexes];
+        self.canghuiNextSourceTextureIndex = 0;
+        self.canghuiSourceTextureEpoch += 1;
+    }
+
+    for (NSUInteger offset = 0; offset < CangHuiNativeSceneSourceTextureCount; offset += 1) {
+        NSUInteger index = (self.canghuiNextSourceTextureIndex + offset) %
+            CangHuiNativeSceneSourceTextureCount;
+        if ([self.canghuiSourceTexturesInFlight containsIndex:index]) {
+            continue;
+        }
+        id slot = self.canghuiSourceTextures[index];
+        id<MTLTexture> texture = [slot conformsToProtocol:@protocol(MTLTexture)] ? slot : nil;
+        if (texture == nil || texture.width != pixelWidth || texture.height != pixelHeight) {
+            MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                width:pixelWidth height:pixelHeight mipmapped:NO];
+            descriptor.storageMode = MTLStorageModeShared;
+            descriptor.usage = MTLTextureUsageShaderRead;
+            texture = [self.canghuiDevice newTextureWithDescriptor:descriptor];
+            if (texture == nil) {
+                return nil;
+            }
+            self.canghuiSourceTextures[index] = texture;
+            self.canghuiSourceTextureEpoch += 1;
+        }
+        [self.canghuiSourceTexturesInFlight addIndex:index];
+        self.canghuiNextSourceTextureIndex =
+            (index + 1) % CangHuiNativeSceneSourceTextureCount;
+        return texture;
+    }
+    return nil;
 }
 
 - (void)canghuiDrawFrame {
@@ -466,65 +648,150 @@ static void CangHuiSceneDrawCommand(
     CAMetalLayer *metalLayer = self.canghuiMetalLayer;
     NSUInteger pixelWidth = (NSUInteger)MAX(1.0, metalLayer.drawableSize.width);
     NSUInteger pixelHeight = (NSUInteger)MAX(1.0, metalLayer.drawableSize.height);
-    NSMutableData *pixels = [NSMutableData dataWithLength:pixelWidth * pixelHeight * 4];
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(
-        pixels.mutableBytes, pixelWidth, pixelHeight, 8, pixelWidth * 4,
-        colorSpace, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGColorSpaceRelease(colorSpace);
-    if (context == NULL) {
-        self.canghuiSceneDirty = YES;
-        return;
-    }
     CGFloat scale = metalLayer.contentsScale > 0.0 ? metalLayer.contentsScale : 1.0;
-    CGContextScaleCTM(context, scale, scale);
-    CGContextTranslateCTM(context, 0.0, self.bounds.size.height);
-    CGContextScaleCTM(context, 1.0, -1.0);
-    NSUInteger commandCount = 0;
-    BOOL rendered = [self canghuiDecodeSceneReport:reportData
-        intoContext:context commandCount:&commandCount];
-    CGContextRelease(context);
-    if (!rendered) {
-        self.canghuiSceneDirty = YES;
+    NSMutableData *pixels = [self canghuiPrepareReusableRasterAtWidth:pixelWidth
+        height:pixelHeight scale:scale];
+    if (pixels == nil) {
+        self.canghuiSceneDirty = NO;
         return;
     }
-
-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
-        texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-        width:pixelWidth height:pixelHeight mipmapped:NO];
-    descriptor.storageMode = MTLStorageModeShared;
-    descriptor.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> source = [self.canghuiDevice newTextureWithDescriptor:descriptor];
-    if (source == nil) {
-        self.canghuiSceneDirty = YES;
-        return;
-    }
-    [source replaceRegion:MTLRegionMake2D(0, 0, pixelWidth, pixelHeight)
-        mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:pixelWidth * 4];
-    id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
-    if (drawable == nil) {
-        self.canghuiSceneDirty = YES;
-        return;
-    }
-    id<MTLCommandBuffer> commandBuffer = [self.canghuiCommandQueue commandBuffer];
-    id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
-    [blit copyFromTexture:source sourceSlice:0 sourceLevel:0
-        sourceOrigin:MTLOriginMake(0, 0, 0)
-        sourceSize:MTLSizeMake(pixelWidth, pixelHeight, 1)
-        toTexture:drawable.texture destinationSlice:0 destinationLevel:0
-        destinationOrigin:MTLOriginMake(0, 0, 0)];
-    [blit endEncoding];
-    [commandBuffer presentDrawable:drawable];
-    __weak CangHuiNativeSceneSurfaceView *weakSelf = self;
-    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completedBuffer) {
-        if (completedBuffer.status != MTLCommandBufferStatusCompleted || commandCount <= 8) {
-            return;
+    CGContextRef context = self.canghuiReusableRasterContext;
+    CGContextSaveGState(context);
+    @try {
+        NSString *retainedCacheKey = nil;
+        NSInteger retainedStaticCount = 0;
+        NSError *inspectionError = nil;
+        NSDictionary *inspection = [NSJSONSerialization JSONObjectWithData:reportData options:0
+            error:&inspectionError];
+        NSArray *inspectionFrames = [inspection isKindOfClass:NSDictionary.class] ?
+            inspection[@"frames"] : nil;
+        NSDictionary *inspectionFrame = [inspectionFrames isKindOfClass:NSArray.class] ?
+            inspectionFrames.lastObject : nil;
+        NSDictionary *inspectionReceipt = [inspectionFrame[@"retainedScene"]
+            isKindOfClass:NSDictionary.class] ? inspectionFrame[@"retainedScene"] : nil;
+        if ([inspectionReceipt[@"key"] isKindOfClass:NSString.class]) {
+            retainedCacheKey = inspectionReceipt[@"key"];
+            retainedStaticCount = [inspectionReceipt[@"staticCommandCount"] integerValue];
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.canghuiPresentedSceneFrameCount += 1;
-        });
-    }];
-    [commandBuffer commit];
+        NSString *receiptStatus = [inspectionReceipt[@"status"] isKindOfClass:NSString.class] ?
+            inspectionReceipt[@"status"] : @"";
+        NSMutableData *staticPixels = nil;
+        CGContextRef staticContext = NULL;
+        BOOL reusableStatic = CangHuiSceneRetainedStaticLayerEnabled(
+                getenv(CangHuiNativeSceneRetainedStaticEnvironment)) &&
+            [receiptStatus isEqualToString:@"reused"] &&
+            retainedCacheKey != nil &&
+            self.canghuiStaticPixelsCurrent &&
+            self.canghuiStaticLayerPixels != nil &&
+            [self.canghuiStaticCacheKey isEqualToString:retainedCacheKey] &&
+            self.canghuiStaticCachePixelWidth == pixelWidth &&
+            self.canghuiStaticCachePixelHeight == pixelHeight &&
+            self.canghuiStaticCacheScale == scale;
+        @try {
+            if (retainedCacheKey != nil && !reusableStatic) {
+                staticPixels = [NSMutableData dataWithLength:pixelWidth * pixelHeight * 4];
+                staticContext = CGBitmapContextCreate(
+                    staticPixels.mutableBytes, pixelWidth, pixelHeight, 8, pixelWidth * 4,
+                    CGColorSpaceCreateDeviceRGB(),
+                    kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+                if (staticContext != NULL) {
+                    CGContextScaleCTM(staticContext, scale, scale);
+                    CGContextTranslateCTM(staticContext, 0.0, self.bounds.size.height);
+                    CGContextScaleCTM(staticContext, 1.0, -1.0);
+                }
+            }
+            if (reusableStatic) {
+                memcpy(pixels.mutableBytes, self.canghuiStaticLayerPixels.bytes, pixels.length);
+            }
+            NSUInteger commandCount = 0;
+            BOOL rendered = [self canghuiDecodeSceneReport:reportData intoContext:context
+                staticContext:staticContext destinationHasStaticPixels:reusableStatic
+                commandCount:&commandCount];
+            if (!rendered) {
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            if (retainedCacheKey != nil && staticContext != NULL && retainedStaticCount > 0) {
+                self.canghuiStaticLayerPixels = staticPixels;
+                self.canghuiStaticCacheKey = retainedCacheKey;
+                self.canghuiStaticCachePixelWidth = pixelWidth;
+                self.canghuiStaticCachePixelHeight = pixelHeight;
+                self.canghuiStaticCacheScale = scale;
+            }
+            self.canghuiStaticPixelsCurrent =
+                ((retainedCacheKey != nil && staticContext != NULL && retainedStaticCount > 0) ||
+                 reusableStatic);
+
+            id<MTLTexture> source = [self canghuiAcquireSourceTextureAtWidth:pixelWidth
+                height:pixelHeight];
+            if (source == nil) {
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            NSUInteger sourceSlot = [self.canghuiSourceTextures indexOfObjectIdenticalTo:source];
+            NSUInteger sourceEpoch = self.canghuiSourceTextureEpoch;
+            [source replaceRegion:MTLRegionMake2D(0, 0, pixelWidth, pixelHeight)
+                mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:pixelWidth * 4];
+            id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
+            if (drawable == nil) {
+                [self.canghuiSourceTexturesInFlight removeIndex:sourceSlot];
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            id<MTLTexture> drawableTexture = drawable.texture;
+            if (!CangHuiSceneBlitMatches(source, drawableTexture)) {
+                // A resize can replace the drawable between rasterization and acquisition.
+                // Rebuild on the next display-link tick instead of presenting a mismatched
+                // full-screen blit.
+                [self.canghuiSourceTexturesInFlight removeIndex:sourceSlot];
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            id<MTLCommandBuffer> commandBuffer = [self.canghuiCommandQueue commandBuffer];
+            if (commandBuffer == nil) {
+                [self.canghuiSourceTexturesInFlight removeIndex:sourceSlot];
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+            if (blit == nil) {
+                [self.canghuiSourceTexturesInFlight removeIndex:sourceSlot];
+                self.canghuiSceneDirty = YES;
+                return;
+            }
+            [blit copyFromTexture:source sourceSlice:0 sourceLevel:0
+                sourceOrigin:MTLOriginMake(0, 0, 0)
+                sourceSize:MTLSizeMake(source.width, source.height, 1)
+                toTexture:drawableTexture destinationSlice:0 destinationLevel:0
+                destinationOrigin:MTLOriginMake(0, 0, 0)];
+            [blit endEncoding];
+            [commandBuffer presentDrawable:drawable];
+            __weak CangHuiNativeSceneSurfaceView *weakSelf = self;
+            [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completedBuffer) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    CangHuiNativeSceneSurfaceView *survivor = weakSelf;
+                    if (survivor == nil || survivor.canghuiSourceTextureEpoch != sourceEpoch) {
+                        return;
+                    }
+                    [survivor.canghuiSourceTexturesInFlight removeIndex:sourceSlot];
+                    if (completedBuffer.status == MTLCommandBufferStatusCompleted &&
+                        commandCount > 8) {
+                        survivor.canghuiPresentedSceneFrameCount += 1;
+                    }
+                });
+            }];
+            [commandBuffer commit];
+        } @finally {
+            if (staticContext != NULL) {
+                CGContextRelease(staticContext);
+            }
+        }
+    } @finally {
+        // The base scale/flip state is installed once. Per-frame commands run
+        // inside this save/restore so transform.scale and clip state cannot leak
+        // into the next UI state while the context itself remains reusable.
+        CGContextRestoreGState(context);
+    }
 }
 
 - (BOOL)canghuiHasPresentedNativeScene {

@@ -34,4 +34,12 @@ compile_target iphonesimulator \
 compile_target iphoneos \
     "-miphoneos-version-min=${DEPLOYMENT_TARGET}" "${OUTPUT_ROOT}/device"
 
+mkdir -p "${OUTPUT_ROOT}/range"
+xcrun clang -fobjc-arc -fblocks -fmodules \
+    -fmodules-cache-path="${OUTPUT_ROOT}/range/modules" \
+    -framework Foundation \
+    "${ROOT_DIR}/tests/CangHuiNativeSceneSurfaceRanges.m" \
+    -o "${OUTPUT_ROOT}/range/CangHuiNativeSceneSurfaceRanges"
+"${OUTPUT_ROOT}/range/CangHuiNativeSceneSurfaceRanges"
+
 printf 'CangHui iOS native-scene surface compile passed: %s\n' "${OUTPUT_ROOT}"

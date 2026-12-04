@@ -601,6 +601,7 @@ public import chui.diagnostic.{GuardKitCounters, GuardKitKind, clearGuardKit, di
     enableGuardKit, guardKitCounters, guardKitEnabled, guardKitSnapshotJson, recordGuardKitEvent}
 public import chui.diagnostic.{PlatformFamily, platformFamilyName, PlatformAvailability,
     PlatformLifecycleState, PlatformOrientation, GuardKitPlatformDiagnostics,
+    MobilePlatformDiagnosticsFacts, MobilePlatformDiagnosticsAdapter,
     collectPlatformDiagnostics}
 public import chui.diagnostic.{CommandRecording, ReplayDecision, recordFrameCommands,
     recordCurrentFrame, commandRecordingFieldIsSafe, textFieldToken,
@@ -724,6 +725,10 @@ public import chui.core.FrameTimings
 public import chui.core.FrameDeadlineResult
 public import chui.core.FrameRecord
 public import chui.core.HostFrameEnvelope
+public import chui.core.MobileSceneCacheKey
+public import chui.core.MobileSceneCacheReceipt
+public import chui.core.MobileSceneCacheStatus
+public import chui.core.mobileSceneCacheStatusName
 public import chui.core.HostFrameGate
 public import chui.core.PresentCommandStatus
 public import chui.core.presentCommandStatusName
