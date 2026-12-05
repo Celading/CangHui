@@ -434,5 +434,5 @@ CangHui 当前仍采用确定性的逐帧完整重建，尚未声称实现细粒
 ## FFI 边界
 
 C ABI 声明、原始结构和指针操作位于 `sdl` 模块内部。领域包将 `foreign` 调用转换为仓颉类型、
-`Option` 或 `CuiException`。应用 API 不暴露 `CPointer` 或 `CString`。由于仓颉 1.0.5 的静态链接
+`Option` 或 `CuiException`。应用 API 不暴露 `CPointer` 或 `CString`。默认使用仓颉 STS 1.2.1，最低 LTS 基线为 1.0.6，设备侧非 STS 构建按 nightly 兼容窗口处理。由于静态链接
 限制，领域专属 ABI 声明与调用方保持同包，而不是集中到一个跨包调用的 raw 包中。

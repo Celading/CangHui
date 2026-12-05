@@ -17,6 +17,9 @@ CangHui（仓绘）是 Cangjie 多平台声明式 GUI 框架，公开包名与�
 4. **维护框架或准备发布**：使用[全量构建 Skill](skills/canghui-full-build/SKILL.md)，
    它不会把公共源码构建误写成平台、签名或商店证明。
 
+5. **选择 SDK 或维护 Agent 规则**：先看 [Cangjie SDK policy](docs/cangjie-sdk-policy.md)、
+   [接口与 manual 同步](docs/interface-manual-sync.md) 和 [Agent skills](skills/)。
+
 ## 手册地图
 
 - [视觉动效与可选 Kit](reference/motion-studies.md)及 [Motion Studio](../examples/motion-lab/README.md)。

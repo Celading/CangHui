@@ -5,6 +5,7 @@
 # local `scripts/ci.sh` runs in its public-surface section (scripts/test-ci-parity.py fails
 # if the two drift). A run ends with target/audit-receipt.json.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
@@ -68,7 +69,7 @@ python3 scripts/test-version-channel.py
 step "public-surface leak patterns"
 python3 scripts/test-public-surface-audit.py
 
-step "public surface audit"
+step "public surface and interface/manual synchronization"
 python3 scripts/audit-public-surface.py --allow-missing-policy
 
 step "native dependency closure"

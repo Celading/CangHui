@@ -10,7 +10,7 @@
 
 ## 开始之前
 
-- 已安装仓颉 1.0.5，`cjpm --version` 可运行。
+- 已安装仓颉 STS 1.2.1，或已选定并记录 LTS 1.0.6 / nightly 兼容窗口中的具体版本。
 - 已取得 `chui` 源码。本例假设新项目与 `chui` 目录同级。
 - Windows 运行时需要让仓库 `sdl/.sdl3` 中的 SDL3 与 SDL3_ttf DLL 位于可执行文件目录或 `PATH`。其他系统同样需要可加载的对应动态库。
 - 你只需理解 `main`、lambda 和字符串插值；不需要先知道 CangHui 包层次。
@@ -19,7 +19,7 @@
 
 ```toml
 [package]
-cjc-version = "1.0.5"
+cjc-version = "1.2.1"
 name = "docexample"
 version = "0.1.0"
 output-type = "executable"

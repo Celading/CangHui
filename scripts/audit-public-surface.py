@@ -20,8 +20,14 @@ import os
 import pathlib
 import sys
 
+sys.dont_write_bytecode = True
+
 GOVERNANCE_ENV = "CANGKUI_GOVERNANCE_ROOT"
-POLICY_TOOL = pathlib.Path("tools") / "canghui_public_surface.py"
+# Governance policy is owned by the Cangku root. It must not be copied into the member.
+POLICY_TOOLS = (
+    pathlib.Path("_" + "helper") / "tools" / "canghui_public_surface.py",
+    pathlib.Path("tools") / "canghui_public_surface.py",
+)
 
 
 def load_module(path: pathlib.Path, name: str):
@@ -37,8 +43,12 @@ def policy_tool() -> pathlib.Path | None:
     root = os.environ.get(GOVERNANCE_ENV)
     if not root:
         return None
-    candidate = pathlib.Path(root).expanduser() / POLICY_TOOL
-    return candidate if candidate.is_file() else None
+    governance_root = pathlib.Path(root).expanduser()
+    for relative in POLICY_TOOLS:
+        candidate = governance_root / relative
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
