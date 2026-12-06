@@ -10,7 +10,11 @@ package chui.diagnostic
  */
 
 @When[!debug]
-public func collectPlatformDiagnostics(backend!: String = ""): GuardKitPlatformDiagnostics {
+public func collectPlatformDiagnostics(
+    backend!: String = "",
+    adapter!: ?MobilePlatformDiagnosticsAdapter = None
+): GuardKitPlatformDiagnostics {
     if (!backend.isEmpty()) { () }
+    if (adapter.isSome()) { () }
     GuardKitPlatformDiagnostics.unavailable(PlatformFamily.Unknown)
 }

@@ -125,6 +125,74 @@ public enum PlatformOrientation <: Equatable<PlatformOrientation> {
 private let MAX_DIAGNOSTIC_ERROR = Int64(240)
 
 /**
+ * Runtime facts an explicit mobile host can observe.
+ *
+ * The core cannot infer a mobile family reliably: all three targets can present as
+ * POSIX builds. The host owns the observation; this type only carries the
+ * bounded classifications and measurements into the common receipt.
+ */
+public struct MobilePlatformDiagnosticsFacts {
+    public let family: PlatformFamily
+    public let version: String
+    public let deviceClass: String
+    public let architecture: String
+    public let abi: String
+    public let packageVersion: String
+    public let releaseVersion: String
+    public let backend: String
+    public let lifecycle: PlatformLifecycleState
+    public let viewportWidth: Int64
+    public let viewportHeight: Int64
+    public let displayScale: Float32
+    public let orientation: PlatformOrientation
+    public let lastError: ?String
+
+    public init(
+        family!: PlatformFamily,
+        version!: String,
+        deviceClass!: String,
+        architecture!: String,
+        abi!: String,
+        packageVersion!: String,
+        releaseVersion!: String,
+        backend!: String,
+        lifecycle!: PlatformLifecycleState,
+        viewportWidth!: Int64,
+        viewportHeight!: Int64,
+        displayScale!: Float32,
+        orientation!: PlatformOrientation,
+        lastError!: ?String
+    ) {
+        this.family = family
+        this.version = version
+        this.deviceClass = deviceClass
+        this.architecture = architecture
+        this.abi = abi
+        this.packageVersion = packageVersion
+        this.releaseVersion = releaseVersion
+        this.backend = backend
+        this.lifecycle = lifecycle
+        this.viewportWidth = viewportWidth
+        this.viewportHeight = viewportHeight
+        this.displayScale = displayScale
+        this.orientation = orientation
+        this.lastError = lastError
+    }
+}
+
+/**
+ * Explicit host injection for iOS, iPadOS, HarmonyOS and Android.
+ *
+ * One method keeps the provider surface narrow. A host may return `None` when
+ * its observation is incomplete; the common collector then emits an
+ * `unavailable` receipt with the requested family rather than a zero-filled
+ * success.
+ */
+public interface MobilePlatformDiagnosticsAdapter {
+    func facts(): Option<MobilePlatformDiagnosticsFacts>
+}
+
+/**
  * Bounds and strips a free-form platform message.
  *
  * Deliberately not `guardKitRedact`: that table is a debug-only asset, and this contract has to
@@ -249,6 +317,20 @@ public struct GuardKitPlatformDiagnostics {
             family, "", "", "", "", "", "", "", "",
             PlatformLifecycleState.Unknown, 0, 0, 0.0, PlatformOrientation.Unknown, None,
             PlatformAvailability.Unavailable)
+    }
+
+    /**
+     * Builds a receipt from explicit mobile host facts. An incomplete fact set
+     * still names its missing fields, while the family and availability remain
+     * host-declared and explicit.
+     */
+    public static func fromMobileFacts(facts: MobilePlatformDiagnosticsFacts): GuardKitPlatformDiagnostics {
+        GuardKitPlatformDiagnostics(
+            facts.family, facts.version, facts.deviceClass, facts.architecture,
+            facts.abi, facts.packageVersion, facts.releaseVersion, "debug",
+            facts.backend, facts.lifecycle, facts.viewportWidth,
+            facts.viewportHeight, facts.displayScale, facts.orientation,
+            facts.lastError, PlatformAvailability.Available)
     }
 
     /** True when an adapter ran and every field a reader needs is present. */

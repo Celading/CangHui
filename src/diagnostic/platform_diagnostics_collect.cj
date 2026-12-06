@@ -35,7 +35,18 @@ internal func compiledPlatformFamily(): PlatformFamily { PlatformFamily.Unknown 
  * stable device identifier.
  */
 @When[debug]
-public func collectPlatformDiagnostics(backend!: String = ""): GuardKitPlatformDiagnostics {
+public func collectPlatformDiagnostics(
+    backend!: String = "",
+    adapter!: ?MobilePlatformDiagnosticsAdapter = None
+): GuardKitPlatformDiagnostics {
+    match (adapter) {
+        case Some(host) =>
+            match (host.facts()) {
+                case Some(facts) => return GuardKitPlatformDiagnostics.fromMobileFacts(facts)
+                case None => return GuardKitPlatformDiagnostics.unavailable(PlatformFamily.Unknown)
+            }
+        case None => ()
+    }
     let family = compiledPlatformFamily()
     if (family == PlatformFamily.Unknown) {
         // No compile-time family and no host adapter: say so instead of inventing one.

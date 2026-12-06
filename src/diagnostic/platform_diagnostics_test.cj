@@ -29,6 +29,41 @@ private func aCapableHost(): GuardKitPlatformDiagnostics {
         lastError: None)
 }
 
+private struct FixedMobileDiagnosticsAdapter <: MobilePlatformDiagnosticsAdapter {
+    private let value: MobilePlatformDiagnosticsFacts
+
+    init(value: MobilePlatformDiagnosticsFacts) {
+        this.value = value
+    }
+
+    public func facts(): Option<MobilePlatformDiagnosticsFacts> { Some(value) }
+}
+
+private struct MissingMobileDiagnosticsAdapter <: MobilePlatformDiagnosticsAdapter {
+    public func facts(): Option<MobilePlatformDiagnosticsFacts> { None }
+}
+
+private func mobileFacts(family: PlatformFamily,
+                         deviceClass!: String = "phone",
+                         viewportWidth!: Int64 = 1170,
+                         viewportHeight!: Int64 = 2532): MobilePlatformDiagnosticsFacts {
+    MobilePlatformDiagnosticsFacts(
+        family: family,
+        version: "26.2",
+        deviceClass: deviceClass,
+        architecture: "aarch64",
+        abi: "cjnative",
+        packageVersion: "26.0.0",
+        releaseVersion: "26.0.0-preview.static.261204000000",
+        backend: "metal",
+        lifecycle: PlatformLifecycleState.Ready,
+        viewportWidth: viewportWidth,
+        viewportHeight: viewportHeight,
+        displayScale: 3.0,
+        orientation: PlatformOrientation.Portrait,
+        lastError: None)
+}
+
 @Test
 func anAbsentAdapterReportsUnavailableRatherThanAnEmptySuccess(): Unit {
     // A platform with no adapter must not look like a platform that succeeded.
@@ -150,4 +185,47 @@ func aCollectedReceiptNamesItsProtocolAndItsOwnPlatform(): Unit {
     // Availability is a word, never an empty field: "no adapter" and "collected nothing" stay apart.
     let line = receipt.describe()
     @Expect(line.contains("availability=available") || line.contains("availability=unavailable"))
+}
+
+@Test
+func everyMobileFamilyCanBeInjectedExplicitly(): Unit {
+    // The compiler cannot separate these three targets reliably. The host must
+    // declare the family, and the common receipt must preserve it.
+    for ((family, expected) in [
+        (PlatformFamily.IOS, "ios"),
+        (PlatformFamily.IPadOS, "ipados"),
+        (PlatformFamily.HarmonyOS, "harmonyos"),
+        (PlatformFamily.Android, "android")]) {
+        let facts = mobileFacts(family, deviceClass: if (family == PlatformFamily.IPadOS) { "tablet" } else { "phone" })
+        let adapter: MobilePlatformDiagnosticsAdapter = FixedMobileDiagnosticsAdapter(facts)
+        let receipt = collectPlatformDiagnostics(adapter: Some(adapter))
+        @Expect(receipt.family, family)
+        @Expect(receipt.availability, PlatformAvailability.Available)
+        @Expect(receipt.isComplete())
+        @Expect(receipt.describe().contains(" family=" + expected + " "))
+    }
+}
+
+@Test
+func aMissingMobileObservationIsUnavailableNotZeroFilled(): Unit {
+    let adapter: MobilePlatformDiagnosticsAdapter = MissingMobileDiagnosticsAdapter()
+    let receipt = collectPlatformDiagnostics(adapter: Some(adapter))
+    @Expect(receipt.family, PlatformFamily.Unknown)
+    @Expect(receipt.availability, PlatformAvailability.Unavailable)
+    @Expect(!receipt.isComplete())
+    @Expect(receipt.describe().contains("missing="))
+}
+
+@Test
+func incompleteMobileFactsKeepTheirFamilyAndNameTheGap(): Unit {
+    // A host that knows the platform but has not measured its viewport must
+    // keep the family and expose the missing measurement explicitly.
+    let facts = mobileFacts(PlatformFamily.Android, deviceClass: "", viewportWidth: 0)
+    let adapter: MobilePlatformDiagnosticsAdapter = FixedMobileDiagnosticsAdapter(facts)
+    let receipt = collectPlatformDiagnostics(adapter: Some(adapter))
+    @Expect(receipt.family, PlatformFamily.Android)
+    @Expect(receipt.availability, PlatformAvailability.Available)
+    @Expect(!receipt.isComplete())
+    let line = receipt.describe()
+    @Expect(line.contains("missing=device_class,viewport_width"))
 }

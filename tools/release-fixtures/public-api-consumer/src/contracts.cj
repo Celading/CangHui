@@ -10,6 +10,7 @@ import chui.{BoundedMailbox, ExternalFramePlane, ExternalFrameSnapshot, InputCoo
     fontAxisStatus,
     PlatformFamily, PlatformAvailability, PlatformLifecycleState, PlatformOrientation,
     GuardKitPlatformDiagnostics, collectPlatformDiagnostics, platformFamilyName,
+    MobilePlatformDiagnosticsFacts, MobilePlatformDiagnosticsAdapter,
     CommandRecording, DrawIrCommand, recordFrameCommands, textFieldToken,
     COMMAND_RECORDING_PROTOCOL_VERSION,
     normalizePointerEvent, pointerEventToLegacyUiEvent}
@@ -162,6 +163,24 @@ private func variationsOverlapFeatures(variations: FontVariationSet, features: F
  * stronger claim, that a default release artifact carries no collection route at all.
  */
 func verifyPlatformDiagnosticsFacade(): Unit {
+    let mobile = ExplicitMobileReceipt()
+    let injected = collectPlatformDiagnostics(adapter: Some(mobile))
+    // This consumer builds in release. The adapter types must remain source-compatible,
+    // while the collection route must still refuse to emit host telemetry.
+    require(injected.availability == PlatformAvailability.Unavailable,
+        "release ignores an injected collection adapter")
+    require(injected.family == PlatformFamily.Unknown,
+        "release does not invent an injected mobile family")
+    let absentAdapter: MobilePlatformDiagnosticsAdapter = NoMobileReceipt()
+    let absentHost = collectPlatformDiagnostics(adapter: Some(absentAdapter))
+    require(absentHost.availability == PlatformAvailability.Unavailable && !absentHost.isComplete(),
+        "an absent host observation cannot become a zero-filled success")
+    let facts = mobile.facts().getOrThrow()
+    let typed = GuardKitPlatformDiagnostics.fromMobileFacts(facts)
+    require(typed.family == PlatformFamily.IPadOS, "host facts declare the mobile family")
+    require(typed.isComplete() && typed.describe().contains(" family=ipados "),
+        "the public receipt shape preserves complete host facts")
+
     let receipt = collectPlatformDiagnostics(backend: "consumer-fixture")
     let line = receipt.describe()
     require(line.startsWith("protocol=canghui.platform.diagnostics.v1 "), "versioned protocol")
@@ -189,6 +208,24 @@ func verifyPlatformDiagnosticsFacade(): Unit {
     require(bounded.describe().size < 1024, "error text is bounded")
 
     require(platformFamilyName(PlatformFamily.IPadOS) == "ipados", "stable family spelling")
+}
+
+private struct ExplicitMobileReceipt <: MobilePlatformDiagnosticsAdapter {
+    public func facts(): Option<MobilePlatformDiagnosticsFacts> {
+        Some(MobilePlatformDiagnosticsFacts(
+            family: PlatformFamily.IPadOS, version: "26.2",
+            deviceClass: "tablet", architecture: "aarch64", abi: "cjnative",
+            packageVersion: "26.0.0",
+            releaseVersion: "26.0.0-preview.static.261204000000",
+            backend: "metal", lifecycle: PlatformLifecycleState.Ready,
+            viewportWidth: 1194, viewportHeight: 834, displayScale: 2.0,
+            orientation: PlatformOrientation.Landscape,
+            lastError: Option<String>.None))
+    }
+}
+
+private struct NoMobileReceipt <: MobilePlatformDiagnosticsAdapter {
+    public func facts(): Option<MobilePlatformDiagnosticsFacts> { None }
 }
 
 /*
