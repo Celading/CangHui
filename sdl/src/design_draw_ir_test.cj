@@ -21,6 +21,44 @@ func recordedTextDeclaresMeasurementBackendAndOrigin(): Unit {
 }
 
 @Test
+func aCenteredStringRecordsItsAnchorInsteadOfLeavingTheHostToGuess(): Unit {
+    // A host that only receives top-left must re-derive centring from its own font
+    // metrics, so the same glyph lands off-centre by a different amount per platform.
+    // The recording has to carry the anchor and the measurement that produced it.
+    let renderer = Renderer.recordingHeadless()
+    renderer.textCenter("仓", Rect(100.0, 200.0, 40.0, 40.0), Color.rgb(20, 30, 40), pointSize: 20.0)
+    let command = renderer.drawIr()[0]
+    @Expect(command.kind, "text")
+    @Expect(command.data.contains("\"anchor\":\"center\""))
+    @Expect(command.data.contains("\"anchorX\":120"))
+    @Expect(command.data.contains("\"anchorY\":220"))
+    @Expect(command.data.contains("\"measuredWidth\":"))
+    @Expect(command.data.contains("\"measuredHeight\":"))
+}
+
+@Test
+func aCenteredStringNamesWhereItsMeasurementCameFrom(): Unit {
+    // Headless cannot run a real font backend, so the honest label is heuristic.
+    // A presenter must be able to see that and refuse to pretend otherwise.
+    let renderer = Renderer.recordingHeadless()
+    renderer.textCenter("Ag", Rect(0.0, 0.0, 20.0, 20.0), Color.rgb(1, 2, 3))
+    let command = renderer.drawIr()[0]
+    @Expect(command.data.contains("\"metricsSource\":\"heuristic\""))
+    @Expect(command.data.contains("\"metricsBackend\":\"heuristic\"") == false)
+}
+
+@Test
+func aPlainTextDrawStillRecordsNoAnchor(): Unit {
+    // Only a centered draw claims an anchor. A plain text call keeps its previous
+    // shape so existing recordings replay unchanged.
+    let renderer = Renderer.recordingHeadless()
+    renderer.text("Plain", 5.0, 6.0, Color.rgb(9, 9, 9))
+    let command = renderer.drawIr()[0]
+    @Expect(!command.data.contains("\"anchor\":"))
+    @Expect(command.data.contains("\"textOrigin\":\"top-left\""))
+}
+
+@Test
 func recordingSwitchResetsOwnedLogAndDoesNotReplaceTheRenderer(): Unit {
     let renderer = Renderer.headless()
     renderer.setDrawIrRecording(true)

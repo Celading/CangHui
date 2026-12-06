@@ -48,6 +48,11 @@ static CGFloat CangHuiSceneNumber(NSDictionary *data, NSString *key, CGFloat fal
     return [value isKindOfClass:NSNumber.class] ? value.doubleValue : fallback;
 }
 
+static NSString *CangHuiSceneString(NSDictionary *data, NSString *key) {
+    NSString *value = data[key];
+    return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
 static CGFloat CangHuiSceneChannel(NSNumber *value) {
     if (![value isKindOfClass:NSNumber.class]) {
         return 0.0;
@@ -134,6 +139,22 @@ static void CangHuiSceneDrawText(CGContextRef context, NSDictionary *data) {
     CGFloat y = CangHuiSceneNumber(data, @"y", 0.0);
     CGFloat width = CangHuiSceneNumber(data, @"width", 0.0);
     CGFloat height = CangHuiSceneNumber(data, @"height", 0.0);
+    // A centered string arrives with the anchor and the measurement the recorder used.
+    // If we keep the recorded top-left we re-derive geometry from a different font stack,
+    // which is exactly how one icon ends up off-centre by a different amount per platform.
+    // Centre on our own ink box instead, and keep the recorded values as the honest fallback.
+    BOOL centered = [CangHuiSceneString(data, @"anchor") isEqualToString:@"center"];
+    CGSize inkSize = CGSizeZero;
+    if (centered) {
+        NSAttributedString *measured = [[NSAttributedString alloc] initWithString:value
+            attributes:attributes];
+        CGRect ink = [measured boundingRectWithSize:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)
+            options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+            context:nil];
+        inkSize = ink.size;
+        x = CangHuiSceneNumber(data, @"anchorX", x) - inkSize.width / 2.0;
+        y = CangHuiSceneNumber(data, @"anchorY", y) - inkSize.height / 2.0;
+    }
     CGContextSaveGState(context);
     UIGraphicsPushContext(context);
     if (width > 0.0 && height > 0.0) {

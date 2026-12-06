@@ -1339,9 +1339,29 @@ public class Renderer {
         style!: FontStyle = FontStyle.regular,
         font!: ?String = None<String>
     ): Unit {
-        let metrics = textMetrics(text, pointSize, style, resolveFontChain(font))
+        let resolutions = resolveFontChain(font)
+        let metrics = textMetrics(text, pointSize, style, resolutions)
         let tx = rect.centerX() - metrics.width / 2.0
         let ty = rect.centerY() - metrics.height / 2.0
+        if (recordsDrawIr) {
+            // A centered string must tell the presenter that it was centered, and which
+            // measurement put it there. Without the anchor a host re-derives its own
+            // top-left from its own font metrics, which is how the same icon ends up
+            // off-centre by a different amount on every platform.
+            let mechanism = if (textBackend.isSome()) { "native" } else { "heuristic" }
+            let anchor = "\"anchor\":\"center\",\"anchorX\":" + rect.centerX().toString() +
+                ",\"anchorY\":" + rect.centerY().toString() +
+                ",\"measuredWidth\":" + metrics.width.toString() +
+                ",\"measuredHeight\":" + metrics.height.toString() +
+                ",\"metricsSource\":\"" + mechanism + "\""
+            recordDrawIr("text", "\"text\":" + drawIrQuote(text) + ",\"x\":" + tx.toString() +
+                ",\"y\":" + ty.toString() + ",\"pointSize\":" + pointSize.toString() +
+                ",\"font\":" + drawIrQuote(match (font) { case Some(value) => value case None => "" }) +
+                ",\"bold\":" + style.bold.toString() + ",\"italic\":" + style.italic.toString() +
+                ",\"resolvedFamily\":" + drawIrQuote(resolutions[0].family) +
+                ",\"fontSource\":" + drawIrQuote(resolutions[0].sourceName()) +
+                ",\"textOrigin\":\"top-left\"" + "," + anchor + "," + drawIrColor(color))
+        }
         this.text(text, tx, ty, color, pointSize: pointSize, style: style, font: font)
     }
 
