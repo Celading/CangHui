@@ -112,3 +112,75 @@ func symbolDrawIrCarriesStyleDirectionAccessibilityAndFallback(): Unit {
     @Expect(json.contains("\"accessibilityLabel\":\"Previous\""))
     @Expect(json.contains("\"variantFallback\":true"))
 }
+
+private class FontGlyphTestProvider <: SymbolProvider {
+    public func id(): String { "hmfont" }
+    public func source(): SymbolProviderSource {
+        SymbolProviderSource("https://example.invalid/hm-symbol", "test-revision", "test", "MIT", "symbols")
+    }
+    public func descriptors(): Array<SymbolDescriptor> {
+        [SymbolDescriptor("house", variants: [SymbolVariant.Outlined], sourcePath: "HMSymbolVF.ttf")]
+    }
+    public func resolve(name: String, _: SymbolVariant): ?SymbolGlyph {
+        if (name != "house") { return None }
+        Some(SymbolGlyph.fontGlyph("hmfont", name, "HMSymbolVF.ttf",
+            family: "HM Symbol", codePoint: 0xE001, weight: 400.0))
+    }
+}
+
+@Test
+func aFontGlyphDeclaresItsFamilyCodePointAndSource(): Unit {
+    // A font-based Symbol must not go through a vector painter: the host has to load
+    // the family itself, and it can only do that if the glyph states which family and
+    // which code point it actually is.
+    let glyph = SymbolGlyph.fontGlyph("hmfont", "house", "HMSymbolVF.ttf",
+        family: "HM Symbol", codePoint: 0xE001, weight: 400.0)
+    @Expect(glyph.provider, "hmfont")
+    @Expect(glyph.name, "house")
+    @Expect(glyph.isFontGlyph())
+    @Expect(glyph.fontFamily(), "HM Symbol")
+    @Expect(glyph.fontCodePoint(), 0xE001)
+    @Expect(glyph.fontWeight(), 400.0)
+}
+
+@Test
+func aVectorGlyphIsNotMistakenForAFontGlyph(): Unit {
+    // The existing vector path must keep reporting itself honestly, otherwise a host
+    // would try to resolve a font that does not exist.
+    let glyph = SymbolGlyph("builtin", "save", "sdl/src/icon_draw.cj") {_, _, _ => ()}
+    @Expect(!glyph.isFontGlyph())
+    @Expect(glyph.fontFamily(), "")
+    @Expect(glyph.fontCodePoint(), 0)
+}
+
+@Test
+func aFontGlyphReachesDrawIrWithItsFontFacts(): Unit {
+    // The presenter reads Draw IR, not the registry. If the family and code point do
+    // not reach the recording, iOS still cannot draw a font-based symbol.
+    let renderer = Renderer.recordingHeadless()
+    let _ = SymbolsWithFontGlyph.draw(renderer, SymbolName("house", provider: "hmfont"),
+        Rect(4.0, 5.0, 24.0, 24.0), Color.rgb(1, 2, 3))
+    let commands = renderer.drawIr()
+    @Expect(commands[0].kind, "symbol")
+    let json = commands[0].toJson()
+    @Expect(json.contains("\"symbolKind\":\"font-glyph\""))
+    @Expect(json.contains("\"fontFamily\":\"HM Symbol\""))
+    @Expect(json.contains("\"fontCodePoint\":57345"))
+}
+
+private class SymbolsWithFontGlyph {
+    static func draw(renderer: Renderer, requested: SymbolName, rect: Rect, color: Color): Unit {
+        let registry = SymbolRegistry(includeBuiltin: false)
+        registry.register(FontGlyphTestProvider())
+        let resolution = registry.resolve(requested)
+        renderer.symbolIr(
+            resolution.resolved.provider,
+            resolution.resolved.name,
+            rect,
+            color,
+            symbolKind: if (resolution.glyph.isFontGlyph()) { "font-glyph" } else { "vector" },
+            fontFamily: resolution.glyph.fontFamily(),
+            fontCodePoint: resolution.glyph.fontCodePoint(),
+            fontWeight: resolution.glyph.fontWeight())
+    }
+}

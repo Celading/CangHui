@@ -183,3 +183,28 @@ private func actionName(value: ?String): String {
         case None => ""
     }
 }
+
+@Test
+func aFontGlyphSymbolCarriesItsFamilyAndCodePoint() {
+    // A host cannot draw a font-based icon from provider+name alone: it does not know
+    // which family to load or which code point to render. These facts must ride the
+    // same command, or every application has to keep its own font registration.
+    let scene = NativeScene("probe", 320.0, 240.0, NativeColor.rgb(255, 255, 255))
+    scene.symbol("hmfont", "house", NativeRect(10.0, 20.0, 24.0, 24.0), NativeColor.rgb(1, 2, 3),
+        symbolKind: "font-glyph", fontFamily: "HM Symbol", fontCodePoint: 0xE001, fontWeight: 400.0)
+    let report = scene.report(inputCount: 0, selectedAction: "")
+    @Expect(report.contains("\"symbolKind\":\"font-glyph\""))
+    @Expect(report.contains("\"fontFamily\":\"HM Symbol\""))
+    @Expect(report.contains("\"fontCodePoint\":57345"))
+}
+
+@Test
+func aVectorSymbolStaysWithoutFontFacts() {
+    // The existing vector call must not grow font fields it never had, so old scenes
+    // and old hosts keep the same command shape.
+    let scene = NativeScene("probe", 320.0, 240.0, NativeColor.rgb(255, 255, 255))
+    scene.symbol("builtin", "save", NativeRect(0.0, 0.0, 20.0, 20.0), NativeColor.rgb(9, 9, 9))
+    let report = scene.report(inputCount: 0, selectedAction: "")
+    @Expect(report.contains("\"symbolKind\":\"vector\""))
+    @Expect(report.contains("\"fontFamily\":\"\""))
+}

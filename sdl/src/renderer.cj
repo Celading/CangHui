@@ -459,9 +459,17 @@ public class Renderer {
         requestedProvider!: String = "",
         requestedName!: String = "",
         fallback!: Bool = false,
-        variantFallback!: Bool = false
+        variantFallback!: Bool = false,
+        symbolKind!: String = "vector",
+        fontFamily!: String = "",
+        fontCodePoint!: Int64 = 0,
+        fontWeight!: Float32 = 0.0
     ): Unit {
-        recordDrawIr("symbol", drawIrRect(rect) + ",\"provider\":" + drawIrQuote(provider) +
+        recordDrawIr("symbol", drawIrRect(rect) + ",\"symbolKind\":" + drawIrQuote(symbolKind) +
+            ",\"fontFamily\":" + drawIrQuote(fontFamily) +
+            ",\"fontCodePoint\":" + fontCodePoint.toString() +
+            ",\"fontWeight\":" + fontWeight.toString() +
+            ",\"provider\":" + drawIrQuote(provider) +
             ",\"name\":" + drawIrQuote(name) + "," + drawIrColor(color) +
             ",\"weight\":" + weight.toString() + ",\"filled\":" + filled.toString() +
             ",\"mirrored\":" + mirrored.toString() + ",\"variant\":" + drawIrQuote(variant) +

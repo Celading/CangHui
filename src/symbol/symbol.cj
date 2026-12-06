@@ -173,12 +173,20 @@ public struct SymbolPaint {
 
 public type SymbolPainter = (Renderer, Rect, SymbolPaint) -> Unit
 
-/** Provider-owned vector glyph retained behind the stable Symbol call surface. */
+/**
+ * One provider glyph, in either of the two shapes a host can actually draw.
+ *
+ * A vector glyph carries a painter. A font glyph carries the family, code point and
+ * weight of a font the host must resolve itself — that is the only way an icon font
+ * can be drawn natively without every application registering the family and mapping
+ * semantic names to private code points.
+ */
 public class SymbolGlyph {
     public let provider: String
     public let name: String
     public let sourcePath: String
-    private let painter: SymbolPainter
+    private let painter: ?SymbolPainter
+    private let font: ?SymbolFontGlyph
 
     public init(provider: String, name: String, sourcePath: String, painter: SymbolPainter) {
         validateSymbolToken(provider, "symbol provider")
@@ -187,10 +195,89 @@ public class SymbolGlyph {
         this.name = name
         this.sourcePath = sourcePath
         this.painter = painter
+        this.font = None
+    }
+
+    private init(provider: String, name: String, sourcePath: String, font: SymbolFontGlyph) {
+        validateSymbolToken(provider, "symbol provider")
+        validateSymbolToken(name, "symbol name")
+        this.provider = provider
+        this.name = name
+        this.sourcePath = sourcePath
+        this.painter = None
+        this.font = font
+    }
+
+    /**
+     * Declares this glyph as a font glyph rather than a vector painter.
+     *
+     * An empty family or a non-positive code point is rejected: a host that received
+     * those would silently draw nothing, which is the failure this contract exists to
+     * prevent.
+     */
+    public static func fontGlyph(
+        provider: String,
+        name: String,
+        sourcePath: String,
+        family!: String,
+        codePoint!: Int64,
+        weight!: Float32 = 400.0
+    ): SymbolGlyph {
+        SymbolGlyph(provider, name, sourcePath, SymbolFontGlyph(family, codePoint, weight))
+    }
+
+    /** True when the host must resolve a font instead of calling a vector painter. */
+    public func isFontGlyph(): Bool { font.isSome() }
+
+    /** Declared font family, or `""` for a vector glyph. */
+    public func fontFamily(): String {
+        match (font) {
+            case Some(value) => value.family
+            case None => ""
+        }
+    }
+
+    /** Declared code point, or `0` for a vector glyph. */
+    public func fontCodePoint(): Int64 {
+        match (font) {
+            case Some(value) => value.codePoint
+            case None => 0
+        }
+    }
+
+    /** Declared weight, or `0` for a vector glyph. */
+    public func fontWeight(): Float32 {
+        match (font) {
+            case Some(value) => value.weight
+            case None => 0.0
+        }
     }
 
     public func draw(renderer: Renderer, rect: Rect, paint: SymbolPaint): Unit {
-        painter(renderer, rect, paint)
+        match (painter) {
+            case Some(value) => value(renderer, rect, paint)
+            case None => ()
+        }
+    }
+}
+
+/** Bounded font facts a host needs to draw one glyph natively. */
+public struct SymbolFontGlyph {
+    public let family: String
+    public let codePoint: Int64
+    public let weight: Float32
+
+    public init(family: String, codePoint: Int64, weight: Float32) {
+        if (family.isEmpty()) { throw IllegalArgumentException("symbol font family must not be empty") }
+        if (codePoint <= 0 || codePoint > 0x10FFFF) {
+            throw IllegalArgumentException("symbol code point out of range: " + codePoint.toString())
+        }
+        if (weight < 1.0 || weight > 1000.0) {
+            throw IllegalArgumentException("symbol weight must be in 1..1000")
+        }
+        this.family = family
+        this.codePoint = codePoint
+        this.weight = weight
     }
 }
 
@@ -466,7 +553,11 @@ public func drawSymbol(
         requestedProvider: requested.provider,
         requestedName: requested.name,
         fallback: resolution.fallback,
-        variantFallback: resolution.variantFallback
+        variantFallback: resolution.variantFallback,
+        symbolKind: if (resolution.glyph.isFontGlyph()) { "font-glyph" } else { "vector" },
+        fontFamily: resolution.glyph.fontFamily(),
+        fontCodePoint: resolution.glyph.fontCodePoint(),
+        fontWeight: resolution.glyph.fontWeight()
     )
     resolution.glyph.draw(renderer, rect, paint)
     resolution

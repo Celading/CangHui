@@ -158,14 +158,29 @@ public class NativeScene {
             ",\"color\":" + color.toJson())
     }
 
+    /**
+     * Emits one symbol command.
+     *
+     * A font-based glyph additionally declares its family, code point and weight so the
+     * host can resolve and draw the glyph itself. Omitting them keeps the previous
+     * vector command shape unchanged.
+     */
     public func symbol(
         provider: String,
         name: String,
         rect: NativeRect,
-        color: NativeColor
+        color: NativeColor,
+        symbolKind!: String = "vector",
+        fontFamily!: String = "",
+        fontCodePoint!: Int64 = 0,
+        fontWeight!: Float32 = 0.0
     ): Unit {
         command("symbol", rect.toJsonFields() + ",\"provider\":" + nativeSceneQuote(provider) +
-            ",\"name\":" + nativeSceneQuote(name) + ",\"color\":" + color.toJson())
+            ",\"name\":" + nativeSceneQuote(name) + ",\"color\":" + color.toJson() +
+            ",\"symbolKind\":" + nativeSceneQuote(symbolKind) +
+            ",\"fontFamily\":" + nativeSceneQuote(fontFamily) +
+            ",\"fontCodePoint\":" + fontCodePoint.toString() +
+            ",\"fontWeight\":" + fontWeight.toString())
     }
 
     public func pushClip(rect: NativeRect): Unit {

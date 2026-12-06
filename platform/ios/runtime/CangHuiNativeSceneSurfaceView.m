@@ -171,6 +171,39 @@ static void CangHuiSceneDrawText(CGContextRef context, NSDictionary *data) {
 static void CangHuiSceneDrawSymbol(CGContextRef context, NSDictionary *data) {
     NSString *provider = data[@"provider"];
     NSString *name = data[@"name"];
+    // A font-based Symbol carries its own family and code point. The application must not
+    // have to register the face or map semantic names to private code points, so resolve
+    // the declared family here and draw the glyph natively. Unknown families fall through
+    // to an explicit no-draw instead of a blank success.
+    NSString *symbolKind = CangHuiSceneString(data, @"symbolKind");
+    NSString *fontFamily = CangHuiSceneString(data, @"fontFamily");
+    CGFloat fontCodePoint = CangHuiSceneNumber(data, @"fontCodePoint", 0.0);
+    CGFloat fontWeight = CangHuiSceneNumber(data, @"fontWeight", 400.0);
+    if ([symbolKind isEqualToString:@"font-glyph"] && fontFamily.length > 0 && fontCodePoint > 0.0) {
+        CGRect target = CangHuiSceneRect(data);
+        CGFloat pointSize = CangHuiSceneNumber(data, @"pointSize",
+            target.size.height > 0.0 ? target.size.height : 24.0);
+        UIFont *font = [UIFont fontWithName:fontFamily size:pointSize];
+        if (font == nil) {
+            return;
+        }
+        UniChar characters[1];
+        characters[0] = (UniChar)fontCodePoint;
+        NSString *glyphText = [NSString stringWithCharacters:characters length:1];
+        NSDictionary *attributes = @{
+            NSFontAttributeName: font,
+            NSForegroundColorAttributeName: CangHuiSceneColor(data[@"color"]),
+        };
+        CGSize inkSize = [glyphText sizeWithAttributes:attributes];
+        CGPoint origin = CGPointMake(target.origin.x + (target.size.width - inkSize.width) / 2.0,
+            target.origin.y + (target.size.height - inkSize.height) / 2.0);
+        CGContextSaveGState(context);
+        UIGraphicsPushContext(context);
+        [glyphText drawAtPoint:origin withAttributes:attributes];
+        UIGraphicsPopContext();
+        CGContextRestoreGState(context);
+        return;
+    }
     if (![provider isEqualToString:@"sf"] ||
         ![name isKindOfClass:NSString.class] || name.length == 0) {
         return;
