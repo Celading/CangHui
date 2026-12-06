@@ -34,6 +34,9 @@ func aCenteredStringRecordsItsAnchorInsteadOfLeavingTheHostToGuess(): Unit {
     @Expect(command.data.contains("\"anchorY\":220"))
     @Expect(command.data.contains("\"measuredWidth\":"))
     @Expect(command.data.contains("\"measuredHeight\":"))
+    // One centered string is one command. A second, anchor-less copy would let a host
+    // replay the same string twice.
+    @Expect(renderer.drawIr().size, 1)
 }
 
 @Test

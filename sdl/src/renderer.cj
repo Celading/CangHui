@@ -1343,7 +1343,19 @@ public class Renderer {
         let metrics = textMetrics(text, pointSize, style, resolutions)
         let tx = rect.centerX() - metrics.width / 2.0
         let ty = rect.centerY() - metrics.height / 2.0
-        if (recordsDrawIr) {
+        let recording = recordsDrawIr
+        if (recording) {
+            // One centered string is one command. The inner text draw would record a
+            // second, anchor-less copy of the same string, so recording is suspended for
+            // that call and this method emits the single authoritative command instead.
+            recordsDrawIr = false
+        }
+        try {
+            this.text(text, tx, ty, color, pointSize: pointSize, style: style, font: font)
+        } finally {
+            if (recording) { recordsDrawIr = true }
+        }
+        if (recording) {
             // A centered string must tell the presenter that it was centered, and which
             // measurement put it there. Without the anchor a host re-derives its own
             // top-left from its own font metrics, which is how the same icon ends up
@@ -1362,7 +1374,6 @@ public class Renderer {
                 ",\"fontSource\":" + drawIrQuote(resolutions[0].sourceName()) +
                 ",\"textOrigin\":\"top-left\"" + "," + anchor + "," + drawIrColor(color))
         }
-        this.text(text, tx, ty, color, pointSize: pointSize, style: style, font: font)
     }
 
     /** Text measurements requested since the last reset — a per-frame text-cost probe. */
