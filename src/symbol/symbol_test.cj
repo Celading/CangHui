@@ -144,6 +144,16 @@ func aFontGlyphDeclaresItsFamilyCodePointAndSource(): Unit {
 }
 
 @Test
+func aSupplementaryPrivateUseCodePointIsAccepted(): Unit {
+    // The real HM Symbol catalog lives above U+FFFF. Rejecting those code points would
+    // make the contract unusable for the very font it exists for.
+    let glyph = SymbolGlyph.fontGlyph("hmsymbol", "star", "HMSymbolVF.ttf",
+        family: "HM Symbol", codePoint: 0xF004B, weight: 400.0)
+    @Expect(glyph.isFontGlyph())
+    @Expect(glyph.fontCodePoint(), 0xF004B)
+}
+
+@Test
 func aVectorGlyphIsNotMistakenForAFontGlyph(): Unit {
     // The existing vector path must keep reporting itself honestly, otherwise a host
     // would try to resolve a font that does not exist.

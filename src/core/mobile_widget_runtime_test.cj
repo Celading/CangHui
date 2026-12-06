@@ -1,5 +1,7 @@
 package chui.core
 
+import sdl.Fonts
+
 @Test
 func mobileWidgetRuntimeRecordsRealWidgetTree(): Unit {
     let runtime = MobileWidgetRuntime()
@@ -40,6 +42,28 @@ func mobileWidgetRuntimeDispatchesPointerToRealButton(): Unit {
     let second = runtime.renderReport(300.0, 300.0)
     @Expect(second.contains("\"inputCount\":2"))
     @Expect(first != second)
+}
+
+@Test
+func mobileWidgetRuntimeReportDeclaresRegisteredFaces(): Unit {
+    // The mobile host paints through UIKit/Metal, which cannot see the Cangjie font
+    // registry. The report has to carry the declared family/path pairs or a registered
+    // face silently falls back to the system font on the device.
+    Fonts.clear()
+    try {
+        let runtime = MobileWidgetRuntime()
+        runtime.setBody({=> Label("ready") })
+        @Expect(runtime.renderReport(300.0, 300.0).contains("\"fonts\":[]"))
+        match (Fonts.bundledFallbackPath()) {
+            case Some(path) =>
+                Fonts.register("probe-face", path)
+                let report = runtime.renderReport(300.0, 300.0)
+                @Expect(report.contains("{\"family\":\"probe-face\",\"path\":\"" + path + "\"}"))
+            case None => ()
+        }
+    } finally {
+        Fonts.clear()
+    }
 }
 
 @Test

@@ -199,6 +199,40 @@ func aFontGlyphSymbolCarriesItsFamilyAndCodePoint() {
 }
 
 @Test
+func aDeclaredFontReachesTheReportSoTheHostCanRegisterIt() {
+    // A native host paints with its own font stack and cannot see the Cangjie registry.
+    // Without the declaration it resolves a family it never loaded and draws nothing.
+    let scene = NativeScene("fonts", 320.0, 240.0, NativeColor.rgb(255, 255, 255))
+    @Expect(scene.report().contains("\"fonts\":[]"))
+    scene.declareFont("HM Symbol", "/bundle/HMSymbolVF.ttf")
+    let report = scene.report()
+    @Expect(report.contains("\"fonts\":[{\"family\":\"HM Symbol\",\"path\":\"/bundle/HMSymbolVF.ttf\"}]"))
+}
+
+@Test
+func aDeclaredFontMustNameAFamilyAndAPathAndStayUnique() {
+    let scene = NativeScene("fonts", 320.0, 240.0, NativeColor.rgb(255, 255, 255))
+    var rejected = 0
+    try { scene.declareFont("", "/bundle/face.ttf") } catch (_: Exception) { rejected += 1 }
+    try { scene.declareFont("face", "") } catch (_: Exception) { rejected += 1 }
+    scene.declareFont("face", "/bundle/face.ttf")
+    try { scene.declareFont("face", "/bundle/other.ttf") } catch (_: Exception) { rejected += 1 }
+    @Expect(rejected, 3)
+    @Expect(scene.report().contains("\"path\":\"/bundle/face.ttf\""))
+}
+
+@Test
+func aSupplementaryCodePointReachesTheReportUntruncated() {
+    // The real HM Symbol catalog lives above the basic multilingual plane. A host that
+    // narrowed the code point to 16 bits would draw a different character, so the full
+    // value has to survive the command.
+    let scene = NativeScene("probe", 320.0, 240.0, NativeColor.rgb(255, 255, 255))
+    scene.symbol("hmsymbol", "star", NativeRect(0.0, 0.0, 24.0, 24.0), NativeColor.rgb(1, 2, 3),
+        symbolKind: "font-glyph", fontFamily: "HM Symbol", fontCodePoint: 0xF004B, fontWeight: 400.0)
+    @Expect(scene.report().contains("\"fontCodePoint\":983115"))
+}
+
+@Test
 func aVectorSymbolStaysWithoutFontFacts() {
     // The existing vector call must not grow font fields it never had, so old scenes
     // and old hosts keep the same command shape.

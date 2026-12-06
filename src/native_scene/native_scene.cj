@@ -1,6 +1,6 @@
 package chui.native_scene
 
-import std.collection.ArrayList
+import std.collection.{ArrayList, HashSet}
 
 public let CANGHUI_NATIVE_SCENE_PROTOCOL = "canghui.native-scene.v0"
 
@@ -76,6 +76,8 @@ public class NativeScene {
     public let height: Float32
     private let commands = ArrayList<String>()
     private let actions = ArrayList<NativeSceneAction>()
+    private let declaredFonts = ArrayList<String>()
+    private let declaredFontFamilies = HashSet<String>()
     private var measuredTextLayout = false
 
     public init(name: String, width: Float32, height: Float32, background: NativeColor) {
@@ -183,6 +185,29 @@ public class NativeScene {
             ",\"fontWeight\":" + fontWeight.toString())
     }
 
+    /**
+     * Declares one font face the host must register before it paints this scene.
+     *
+     * A native host paints with its own font stack and cannot see the Cangjie font
+     * registry, so a family used by a font glyph has to be declared together with the
+     * file that provides it. This is not a paint command: it rides the frame so a host
+     * can register the face once per process and keep drawing the same commands.
+     */
+    public func declareFont(family: String, path: String): Unit {
+        if (family.isEmpty()) {
+            throw IllegalArgumentException("declared font family must not be empty")
+        }
+        if (path.isEmpty()) {
+            throw IllegalArgumentException("declared font path must not be empty")
+        }
+        if (declaredFontFamilies.contains(family)) {
+            throw IllegalArgumentException("duplicate declared font family: " + family)
+        }
+        declaredFontFamilies.add(family)
+        declaredFonts.add("{\"family\":" + nativeSceneQuote(family) +
+            ",\"path\":" + nativeSceneQuote(path) + "}")
+    }
+
     public func pushClip(rect: NativeRect): Unit {
         command("clip.push", rect.toJsonFields())
     }
@@ -281,7 +306,9 @@ public class NativeScene {
         out.append(inputCount.toString())
         out.append(",\"selectedAction\":")
         out.append(nativeSceneQuote(selectedAction))
-        out.append(",\"drawIr\":[")
+        out.append(",\"fonts\":[")
+        appendJoined(out, declaredFonts)
+        out.append("],\"drawIr\":[")
         appendJoined(out, commands)
         out.append("],\"actions\":[")
         var index: Int64 = 0

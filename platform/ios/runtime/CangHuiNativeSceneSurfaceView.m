@@ -1,4 +1,5 @@
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <UIKit/UIKit.h>
@@ -94,6 +95,158 @@ static CGRect CangHuiSceneRect(NSDictionary *data) {
         CangHuiSceneNumber(data, @"height", 0.0));
 }
 
+static NSMutableDictionary<NSString *, NSDictionary *> *CangHuiSceneDeclaredFonts(void) {
+    static NSMutableDictionary<NSString *, NSDictionary *> *fonts = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ fonts = [NSMutableDictionary dictionary]; });
+    return fonts;
+}
+
+/**
+ * Registers one declared face for this process and remembers the name that resolves it.
+ *
+ * The scene declares a logical family together with the file that provides it; the
+ * presenter owns making that family resolvable, so an application never registers an
+ * iOS font itself.
+ */
+static void CangHuiSceneRegisterDeclaredFont(NSString *family, NSString *path) {
+    if (family.length == 0 || path.length == 0) { return; }
+    NSMutableDictionary<NSString *, NSDictionary *> *fonts = CangHuiSceneDeclaredFonts();
+    @synchronized (fonts) {
+        if (fonts[family] != nil) { return; }
+    }
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) { return; }
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CFErrorRef error = NULL;
+    if (!CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &error)) {
+        // Every frame repeats the declaration, so an already-registered face is the
+        // expected outcome rather than a failure.
+        BOOL alreadyRegistered = error != NULL &&
+            CFErrorGetCode(error) == kCTFontManagerErrorAlreadyRegistered;
+        if (error != NULL) { CFRelease(error); }
+        if (!alreadyRegistered) { return; }
+    }
+    // A variable font enumerates one descriptor per named instance, and the first one is
+    // rarely the default face. Resolve the file's own default instance instead of guessing
+    // from the enumeration order.
+    NSString *resolved = family;
+    CTFontDescriptorRef urlDescriptor = CTFontDescriptorCreateWithAttributes(
+        (__bridge CFDictionaryRef)@{ (__bridge NSString *)kCTFontURLAttribute: url });
+    CTFontRef probe = urlDescriptor == NULL ? NULL :
+        CTFontCreateWithFontDescriptor(urlDescriptor, 12.0, NULL);
+    if (probe != NULL) {
+        NSString *name = CFBridgingRelease(CTFontCopyPostScriptName(probe));
+        if (name.length > 0) { resolved = name; }
+        CFRelease(probe);
+    }
+    if (urlDescriptor != NULL) { CFRelease(urlDescriptor); }
+    @synchronized (fonts) { fonts[family] = @{ @"path": path, @"name": resolved }; }
+}
+
+static void CangHuiSceneAdoptDeclaredFonts(id value) {
+    if (![value isKindOfClass:NSArray.class]) { return; }
+    for (id item in (NSArray *)value) {
+        if (![item isKindOfClass:NSDictionary.class]) { continue; }
+        CangHuiSceneRegisterDeclaredFont(CangHuiSceneString((NSDictionary *)item, @"family"),
+            CangHuiSceneString((NSDictionary *)item, @"path"));
+    }
+}
+
+static NSString *CangHuiSceneResolvedFontName(NSString *family) {
+    if (family.length == 0) { return nil; }
+    NSMutableDictionary<NSString *, NSDictionary *> *fonts = CangHuiSceneDeclaredFonts();
+    NSDictionary *entry = nil;
+    @synchronized (fonts) { entry = fonts[family]; }
+    NSString *name = entry[@"name"];
+    return name.length > 0 ? name : family;
+}
+
+/** Creates the declared face used to measure one glyph. */
+static CTFontRef CangHuiSceneCreateGlyphFont(NSString *family, CGFloat pointSize) {
+    if (family.length == 0) { return NULL; }
+    NSMutableDictionary<NSString *, NSDictionary *> *fonts = CangHuiSceneDeclaredFonts();
+    NSDictionary *entry = nil;
+    @synchronized (fonts) { entry = fonts[family]; }
+    NSString *path = entry[@"path"];
+    CTFontRef base = NULL;
+    if (path.length > 0) {
+        // Load the declared file's default instance rather than a named-instance name.
+        CTFontDescriptorRef urlDescriptor = CTFontDescriptorCreateWithAttributes(
+            (__bridge CFDictionaryRef)@{ (__bridge NSString *)kCTFontURLAttribute:
+                [NSURL fileURLWithPath:path] });
+        if (urlDescriptor != NULL) {
+            base = CTFontCreateWithFontDescriptor(urlDescriptor, pointSize, NULL);
+            CFRelease(urlDescriptor);
+        }
+    }
+    if (base == NULL) {
+        NSString *name = CangHuiSceneResolvedFontName(family);
+        if (name.length == 0) { return NULL; }
+        base = CTFontCreateWithName((__bridge CFStringRef)name, pointSize, NULL);
+    }
+    return base;
+}
+
+/**
+ * Draws one declared font glyph centred on its rectangle.
+ *
+ * The glyph is placed from its own ink bounds, not from its advance: an icon font gives
+ * every glyph a different box, which is why one fixed offset never centres a set of them.
+ * A code point the face does not map stays an explicit no-draw. The declared weight is not
+ * applied — the face's default instance is measured and drawn, so metrics and pixels stay
+ * one truth.
+ */
+static BOOL CangHuiSceneDrawFontGlyph(CGContextRef context, NSDictionary *data) {
+    NSString *family = CangHuiSceneString(data, @"fontFamily");
+    CGFloat codePoint = CangHuiSceneNumber(data, @"fontCodePoint", 0.0);
+    if (family.length == 0 || codePoint <= 0.0 || codePoint > 0x10FFFF) { return NO; }
+    CGRect target = CangHuiSceneRect(data);
+    CGFloat pointSize = CangHuiSceneNumber(data, @"pointSize",
+        target.size.height > 0.0 ? target.size.height : 24.0);
+    CTFontRef font = CangHuiSceneCreateGlyphFont(family, pointSize);
+    if (font == NULL) { return NO; }
+    // HM Symbol lives above U+FFFF, so the code point is encoded as UTF-16 instead of
+    // being narrowed to a single unichar.
+    uint32_t value = (uint32_t)codePoint;
+    UniChar characters[2];
+    CFIndex length = 1;
+    if (value > 0xFFFF) {
+        uint32_t offset = value - 0x10000;
+        characters[0] = (UniChar)(0xD800 + (offset >> 10));
+        characters[1] = (UniChar)(0xDC00 + (offset & 0x3FF));
+        length = 2;
+    } else {
+        characters[0] = (UniChar)value;
+    }
+    CGGlyph glyphs[2] = { 0, 0 };
+    if (!CTFontGetGlyphsForCharacters(font, characters, glyphs, length) || glyphs[0] == 0) {
+        CFRelease(font);
+        return NO;
+    }
+    CGRect ink = CTFontGetBoundingRectsForGlyphs(
+        font, kCTFontOrientationHorizontal, glyphs, NULL, 1);
+    CGFloat baselineX = CGRectGetMidX(target) - (ink.origin.x + ink.size.width / 2.0);
+    CGFloat baselineY = CGRectGetMidY(target) + (ink.origin.y + ink.size.height / 2.0);
+    NSString *faceName = CFBridgingRelease(CTFontCopyPostScriptName(font));
+    CFRelease(font);
+    UIFont *uiFont = faceName.length > 0 ? [UIFont fontWithName:faceName size:pointSize] : nil;
+    if (uiFont == nil) { return NO; }
+    NSString *glyphText = [NSString stringWithCharacters:characters length:(NSUInteger)length];
+    NSDictionary *attributes = @{
+        NSFontAttributeName: uiFont,
+        NSForegroundColorAttributeName: CangHuiSceneColor(data[@"color"]),
+    };
+    CGContextSaveGState(context);
+    UIGraphicsPushContext(context);
+    // `drawAtPoint:` takes the top-left of the line box, so the measured baseline is
+    // converted through the face's own ascender.
+    [glyphText drawAtPoint:CGPointMake(baselineX, baselineY - uiFont.ascender)
+        withAttributes:attributes];
+    UIGraphicsPopContext();
+    CGContextRestoreGState(context);
+    return YES;
+}
+
 static CGPathRef CangHuiSceneCreateRoundedRectPath(CGRect rect, CGFloat radius) {
     CGFloat bounded = MIN(MAX(0.0, radius), MIN(CGRectGetWidth(rect), CGRectGetHeight(rect)) / 2.0);
     return CGPathCreateWithRoundedRect(rect, bounded, bounded, NULL);
@@ -119,9 +272,21 @@ static void CangHuiSceneDrawText(CGContextRef context, NSDictionary *data) {
         return;
     }
     CGFloat pointSize = CangHuiSceneNumber(data, @"pointSize", 14.0);
-    UIFont *font = [data[@"bold"] boolValue]
-        ? [UIFont boldSystemFontOfSize:pointSize]
-        : [UIFont systemFontOfSize:pointSize];
+    // A declared family has to reach the host's own font stack, otherwise a registered
+    // face silently falls back to the system font on the device.
+    NSString *requestedFamily = CangHuiSceneString(data, @"font");
+    if (requestedFamily.length == 0) {
+        requestedFamily = CangHuiSceneString(data, @"resolvedFamily");
+    }
+    UIFont *font = nil;
+    if (requestedFamily.length > 0) {
+        font = [UIFont fontWithName:CangHuiSceneResolvedFontName(requestedFamily) size:pointSize];
+    }
+    if (font == nil) {
+        font = [data[@"bold"] boolValue]
+            ? [UIFont boldSystemFontOfSize:pointSize]
+            : [UIFont systemFontOfSize:pointSize];
+    }
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
     NSString *alignment = data[@"alignment"];
     paragraph.alignment = [alignment isEqualToString:@"center"]
@@ -178,30 +343,10 @@ static void CangHuiSceneDrawSymbol(CGContextRef context, NSDictionary *data) {
     NSString *symbolKind = CangHuiSceneString(data, @"symbolKind");
     NSString *fontFamily = CangHuiSceneString(data, @"fontFamily");
     CGFloat fontCodePoint = CangHuiSceneNumber(data, @"fontCodePoint", 0.0);
-    CGFloat fontWeight = CangHuiSceneNumber(data, @"fontWeight", 400.0);
     if ([symbolKind isEqualToString:@"font-glyph"] && fontFamily.length > 0 && fontCodePoint > 0.0) {
-        CGRect target = CangHuiSceneRect(data);
-        CGFloat pointSize = CangHuiSceneNumber(data, @"pointSize",
-            target.size.height > 0.0 ? target.size.height : 24.0);
-        UIFont *font = [UIFont fontWithName:fontFamily size:pointSize];
-        if (font == nil) {
-            return;
-        }
-        UniChar characters[1];
-        characters[0] = (UniChar)fontCodePoint;
-        NSString *glyphText = [NSString stringWithCharacters:characters length:1];
-        NSDictionary *attributes = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: CangHuiSceneColor(data[@"color"]),
-        };
-        CGSize inkSize = [glyphText sizeWithAttributes:attributes];
-        CGPoint origin = CGPointMake(target.origin.x + (target.size.width - inkSize.width) / 2.0,
-            target.origin.y + (target.size.height - inkSize.height) / 2.0);
-        CGContextSaveGState(context);
-        UIGraphicsPushContext(context);
-        [glyphText drawAtPoint:origin withAttributes:attributes];
-        UIGraphicsPopContext();
-        CGContextRestoreGState(context);
+        // A font glyph never falls through to a system image: an unresolvable family or an
+        // unmapped code point stays an explicit no-draw instead of a blank success.
+        CangHuiSceneDrawFontGlyph(context, data);
         return;
     }
     if (![provider isEqualToString:@"sf"] ||
@@ -529,6 +674,7 @@ static BOOL CangHuiSceneBlitMatches(
     if (error != nil || ![commands isKindOfClass:NSArray.class] || commands.count == 0) {
         return NO;
     }
+    CangHuiSceneAdoptDeclaredFonts(frame[@"fonts"]);
     NSDictionary *receipt = [frame[@"retainedScene"] isKindOfClass:NSDictionary.class]
         ? frame[@"retainedScene"] : nil;
     NSNumber *staticCountValue = [receipt[@"staticCommandCount"] isKindOfClass:NSNumber.class]

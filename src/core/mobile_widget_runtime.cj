@@ -1,6 +1,6 @@
 package chui.core
 
-import sdl.{DrawIrCommand, FrameInfo, MouseButton, Rect, Renderer, UiEvent}
+import sdl.{DrawIrCommand, FrameInfo, MouseButton, Rect, Renderer, UiEvent, registeredFontFaces}
 
 /**
  * Device-free widget runtime for embedded hosts.
@@ -573,7 +573,9 @@ public class MobileWidgetRuntime {
         out.append(height.toString())
         out.append(",\"inputCount\":")
         out.append(inputCount.toString())
-        out.append(",\"selectedAction\":\"\",\"drawIr\":[")
+        out.append(",\"selectedAction\":\"\",\"fonts\":[")
+        appendDeclaredFonts(out)
+        out.append("],\"drawIr\":[")
         var index: Int64 = 0
         while (index < commands.size) {
             if (index > 0) { out.append(",") }
@@ -592,4 +594,37 @@ public class MobileWidgetRuntime {
         out.append("}]}")
         out.toString()
     }
+
+    /**
+     * Declares the application-registered faces for this frame.
+     *
+     * The mobile host paints through UIKit/Metal and cannot see the Cangjie font
+     * registry, so a registered family silently falls back to the system font unless
+     * the report carries the family/path pairs the host has to register itself.
+     */
+    private func appendDeclaredFonts(out: StringBuilder): Unit {
+        let faces = registeredFontFaces()
+        var index: Int64 = 0
+        while (index < faces.size) {
+            if (index > 0) { out.append(",") }
+            out.append("{\"family\":" + mobileReportQuote(faces[index].family) +
+                ",\"path\":" + mobileReportQuote(faces[index].path) + "}")
+            index += 1
+        }
+    }
+}
+
+private func mobileReportQuote(value: String): String {
+    let out = StringBuilder()
+    out.append("\"")
+    for (r in value.toRuneArray()) {
+        if (r == r'\"') { out.append("\\\"") }
+        else if (r == r'\\') { out.append("\\\\") }
+        else if (r == r'\n') { out.append("\\n") }
+        else if (r == r'\r') { out.append("\\r") }
+        else if (r == r'\t') { out.append("\\t") }
+        else { out.append(r.toString()) }
+    }
+    out.append("\"")
+    out.toString()
 }

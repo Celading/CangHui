@@ -164,6 +164,44 @@ public class Fonts {
     }
 }
 
+/**
+ * Every application-registered face whose file exists, ordered by family name.
+ *
+ * A host that paints through its own font stack — an iOS presenter drawing with
+ * UIKit and CoreText — cannot see this registry, so it needs the declared
+ * family/path pairs to register the same faces itself. A face whose file is gone
+ * is skipped: declaring it would make the host resolve a name it can never open.
+ */
+public func registeredFontFaces(): Array<FontResolution> {
+    let names = sortFontFamilyNames(Fonts.names())
+    let out = ArrayList<FontResolution>()
+    for (name in names) {
+        match (Fonts.pathFor(name)) {
+            case Some(path) where exists(path) =>
+                out.add(FontResolution(FontResolutionSource.Application, name, path))
+            case _ => ()
+        }
+    }
+    out.toArray()
+}
+
+private func sortFontFamilyNames(values: Array<String>): Array<String> {
+    var i: Int64 = 0
+    while (i < values.size) {
+        var j: Int64 = i + 1
+        while (j < values.size) {
+            if (values[j] < values[i]) {
+                let current = values[i]
+                values[i] = values[j]
+                values[j] = current
+            }
+            j += 1
+        }
+        i += 1
+    }
+    values
+}
+
 private func addRegisteredResolution(
     out: ArrayList<FontResolution>,
     paths: HashSet<String>,

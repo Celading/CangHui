@@ -17,6 +17,33 @@ func bundledFontCandidatesPreferExplicitEnvironmentPath(): Unit {
 }
 
 @Test
+func registeredFontFacesListOnlyExistingApplicationFaces(): Unit {
+    // A host that paints with its own font stack cannot see this registry, so it needs
+    // the declared family/path pairs. A face whose file is gone must not be declared:
+    // the host would resolve a name it can never open and draw nothing.
+    let bundled = bundledFontFixture()
+    @Expect(!bundled.isEmpty())
+    Fonts.clear()
+    Fonts.clearApplicationFamily()
+    try {
+        @Expect(registeredFontFaces().size, 0)
+        Fonts.register("zeta-face", bundled)
+        Fonts.register("alpha-face", bundled)
+        Fonts.register("missing-face", "/nonexistent/CangHui-Missing.ttf")
+        let faces = registeredFontFaces()
+        @Expect(faces.size, 2)
+        @Expect(faces[0].family, "alpha-face")
+        @Expect(faces[1].family, "zeta-face")
+        @Expect(faces[0].path, bundled)
+        @Expect(faces[0].sourceName(), "application")
+    } finally {
+        Fonts.clear()
+        Fonts.clearApplicationFamily()
+        Fonts.clearBundledFallbackOverride()
+    }
+}
+
+@Test
 func fontResolutionOrdersExplicitThemeApplicationBundledSystem(): Unit {
     let bundled = bundledFontFixture()
     @Expect(!bundled.isEmpty())
