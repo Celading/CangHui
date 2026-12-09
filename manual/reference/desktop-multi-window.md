@@ -164,6 +164,47 @@ Shift+方向键、Shift+Tab 和组合快捷键仍按按下时的状态处理。
 未实现伴随接口的旧 session 继续收到原来的 `dispatch(event)`，但无法取得此快照。
 这些是应用内宿主事件数据，不新增外部注入入口；调试模拟事件仍受原有 Debug 限制。
 
+## 托管窗口的窗口控制
+
+托管会话保持自己的 `SdlWindow` 私有，因此多窗口应用能用的窗口控制只有下面这一组。
+它们全部已存在于原生窗口，本节只说明如何按 `WindowId` 到达，不新增平台能力。
+
+```cangjie
+import chui.window.*
+
+let app = DesktopApplication()
+let id = app.openWindow(WindowSpec(`Main`, 900, 640), { => VStack { Label(`Main`) } })
+match (ManagedWindow.of(app, id)) {
+    case Some(window) => {
+        window.setMinimumSize(720, 480)
+        window.setMaximumSize(1600, 1200)
+        window.setOpacity(0.9)
+        window.maximize()
+        window.restore()
+        window.minimize()
+        window.setFullscreen(true)
+    }
+    case None => ()   // 不是本应用当前存活的托管窗口
+}
+```
+
+`ManagedWindow.of` 对未知 id、已关闭窗口和宿主自行登记的 session 一律返回 `None`，
+不会给出一个调用后什么也不做的控制对象——调用方无法区分「被拒绝」和「已生效」。
+
+`ManagedWindow` 在接缝之上加了参数契约：最小/最大尺寸两边必须为正，透明度必须在
+`0.0...1.0`。原生窗口会把越界值钳制后报告成功，那会让调用方读到一个并未按请求落地的结果，
+所以这里直接抛 `IllegalArgumentException`。
+
+`chui.window` 是独立子包，不经 `chui.*` 门面导出；使用方显式 `import chui.window.*`。
+`cjpm.toml` 不需要改动。
+
+### 自绘标题栏
+
+`chui.desktop.ClientWindowChrome` 通过单窗口 `DesktopApp` 到达窗口控制，多窗口应用因此没有
+可驱动的标题栏。`chui.window.ClientWindowChrome` 接受一个 `ManagedWindow`，几何、配色、
+指针归属和「按住移出即永久取消」语义与单窗口版本一致，样式仍用
+`ClientWindowChromeStyle`，因此已在单窗口上定过样式的应用不需要第二套数值。
+
 ## 当前边界
 
 托管多窗口路径已经能够绘制普通组件以及当前 SDL CPU RGBA8 的 Scene3D shared frame，并在

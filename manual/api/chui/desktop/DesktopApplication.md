@@ -22,6 +22,17 @@ public class DesktopApplication <: Resource
 | `step()` | 为每个仍打开窗口构建、布局、绘制并 present 一帧。 |
 | `run()` | 基于 `pump` + `step` 的便利阻塞循环。 |
 | `close()` / `isClosed()` | 关闭全部托管窗口与最终 SDL runtime lease。 |
+| `setWindowSize(id, width, height)` / `setWindowPosition(id, x, y)` / `windowPosition(id)` | 请求尺寸与位置（逻辑单位），或读回实测位置。 |
+| `setWindowScaling(id, settings)` / `setWindowCornerRadius(id, radius)` | 改变指定窗口的内容缩放或原生窗口形状；圆角返回 `?WindowShapeReceipt`。 |
+| `syncWindow(id)` | 显式原生状态屏障并刷新实测 metrics；可能阻塞，不放逐帧路径。 |
+| `rememberTaskScope(key, policy:)` | 在当前托管窗口的构建体内记忆后台任务作用域。 |
+| `managedWindow(id)` / `windowFlags(id)` | 取指定托管窗口的窗口控制面或原生标志；非存活窗口返回 `None`。 |
+| `videoDriver(id)` | 读取指定托管窗口实际初始化的视频后端。 |
+
+窗口控制面 `ManagedWindowControls` 覆盖最小/最大尺寸、图标、最小化、最大化、恢复、全屏、
+边框、可调整性、置顶、透明度、显隐、置前、移动与关闭请求；参数契约在 `chui.window.ManagedWindow`。
+该子包不经 `chui.*` 门面导出，需显式 `import chui.window.*`。
+
 
 `DesktopWindowSession` 是宿主自定义窗口 session 的接口；registry 由应用私有持有，只能经
 生命周期受控的方法登记/移除。它按 `SdlEventEnvelope.windowId` 路由普通事件，并把进程级

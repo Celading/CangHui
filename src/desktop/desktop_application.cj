@@ -6,14 +6,45 @@ import std.collection.ArrayList
 import chui.diagnostic.{GuardKitKind, guardKitEnabled, recordGuardKitEvent}
 import chui.system.ApplicationShell
 import sdl.{FrameInfo, GamepadButton, GamepadConnectionState, GamepadDevice, Key, MouseButton, Rect,
-    SdlEventEnvelope, SdlRuntime, SdlWindow, UiEvent, WindowId, WindowMetrics, WindowPosition, WindowSpec,
-    WindowScaleSettings, gamepadButtonName, pointerEventToLegacyUiEvent}
+    SdlEventEnvelope, SdlRuntime, SdlWindow, Surface, UiEvent, WindowFlags, WindowId, WindowMetrics,
+    WindowPosition, WindowSpec, WindowScaleSettings, gamepadButtonName, pointerEventToLegacyUiEvent}
 
 import chui.core.{SemanticActionHandler, SemanticActionReceipt, SemanticActionRequest,
     SemanticInteractionPolicy, SemanticRuntime, SemanticRuntimeLimits, SemanticTreeDiff,
     SemanticTreeSnapshot, StateStore, Theme, UiContext, Widget, buildRoot, drawTooltip,
     withActiveSemanticRuntime, UiOwnerQueue, UiTaskPolicy, UiTaskScope, currentStateStore,
     rememberUiTaskScope}
+
+/**
+ * The window controls one framework-managed native window exposes to a host.
+ *
+ * A managed session keeps its `SdlWindow` private, so these are the only window controls a
+ * multi-window application can reach. Every one of them already exists on the native window;
+ * this interface makes them reachable by `WindowId` instead of adding platform capability.
+ * An unmanaged or closed window yields `None` rather than a control surface that would
+ * silently do nothing.
+ */
+public interface ManagedWindowControls {
+    func windowId(): WindowId
+    func setMinimumSize(width: Int32, height: Int32): Unit
+    func setMaximumSize(width: Int32, height: Int32): Unit
+    func minimize(): Unit
+    func maximize(): Unit
+    func restore(): Unit
+    func setFullscreen(fullscreen: Bool): Unit
+    func setBordered(bordered: Bool): Unit
+    func setResizable(resizable: Bool): Unit
+    func setAlwaysOnTop(onTop: Bool): Unit
+    func setOpacity(opacity: Float32): Unit
+    func show(): Unit
+    func hide(): Unit
+    func raise(): Unit
+    func setIcon(icon: Surface): Unit
+    func position(): WindowPosition
+    func moveTo(x: Int32, y: Int32): Unit
+    func requestClose(): Unit
+    func flags(): WindowFlags
+}
 
 /** One independently-owned desktop scene attached to a stable native window identity. */
 public interface DesktopWindowSession {
@@ -526,7 +557,7 @@ protected func executeManagedSharedFrameTerminal(
  * store and current declarative tree. Keeping one UiContext per window is what isolates focus,
  * overlays, pressed/drag capture and Scene3D surface registration.
  */
-private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindowInputSession & Resource {
+private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindowInputSession & ManagedWindowControls & Resource {
     private let window: SdlWindow
     /**
      * The backend captured while this window was alive.
@@ -788,6 +819,49 @@ private class ManagedDesktopWindowSession <: DesktopWindowSession & DesktopWindo
     }
 
     func nativePosition(): WindowPosition { window.position() }
+
+    // ManagedWindowControls. The native window already owns every one of these; a managed session
+    // keeps them reachable so a multi-window application is not reduced to fewer controls than a
+    // single-window one. Argument contracts are validated in chui.window, not silently clamped here.
+    public func setMinimumSize(width: Int32, height: Int32): Unit {
+        window.setMinimumSize(width, height)
+    }
+
+    public func setMaximumSize(width: Int32, height: Int32): Unit {
+        window.setMaximumSize(width, height)
+    }
+
+    public func minimize(): Unit { window.minimize() }
+
+    public func maximize(): Unit { window.maximize() }
+
+    public func restore(): Unit { window.restore() }
+
+    public func setFullscreen(fullscreen: Bool): Unit { window.setFullscreen(fullscreen) }
+
+    public func setBordered(bordered: Bool): Unit { window.setBordered(bordered) }
+
+    public func setResizable(resizable: Bool): Unit { window.setResizable(resizable) }
+
+    public func setAlwaysOnTop(onTop: Bool): Unit { window.setAlwaysOnTop(onTop) }
+
+    public func setOpacity(opacity: Float32): Unit { window.setOpacity(opacity) }
+
+    public func show(): Unit { window.show() }
+
+    public func hide(): Unit { window.hide() }
+
+    public func raise(): Unit { window.raiseWindow() }
+
+    public func setIcon(icon: Surface): Unit { window.setIcon(icon) }
+
+    public func position(): WindowPosition { window.position() }
+
+    public func moveTo(x: Int32, y: Int32): Unit { window.setPosition(x, y) }
+
+    // requestClose() is already declared by DesktopWindowSession and satisfies the seam.
+
+    public func flags(): WindowFlags { window.windowFlags() }
 
     func syncNativeState(): Unit {
         window.sync()
@@ -1138,6 +1212,30 @@ public class DesktopApplication <: Resource {
         match (findManagedWindow(id)) {
             case Some(session) => session.setNativePosition(x, y); true
             case None => false
+        }
+    }
+
+    /**
+     * Returns the window-control surface for one managed window, or None when it is not live.
+     *
+     * This is the seam a client-drawn title bar needs: the native window already supports minimum
+     * size, icon, minimize, maximize, restore, fullscreen, border, resizability, always-on-top,
+     * opacity and visibility, but a managed session keeps its `SdlWindow` private. Nothing here
+     * exposes the window itself, and an unmanaged or closed window yields None rather than a
+     * control object that would silently do nothing.
+     */
+    public func managedWindow(id: WindowId): ?ManagedWindowControls {
+        match (findManagedWindow(id)) {
+            case Some(session) => Some(session)
+            case None => None
+        }
+    }
+
+    /** Reads back the native flags of one managed window, or None when it is not live. */
+    public func windowFlags(id: WindowId): ?WindowFlags {
+        match (findManagedWindow(id)) {
+            case Some(session) => Some(session.flags())
+            case None => None
         }
     }
 
