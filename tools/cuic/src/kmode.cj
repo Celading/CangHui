@@ -231,8 +231,19 @@ func pviewCommand(args: Array<String>, start: Int64): Int64 {
 }
 
 func designCommand(args: Array<String>, start: Int64): Int64 {
-    if (start >= args.size || args[start] != "snapshot") {
-        throw CuicError("design requires snapshot")
+    if (start >= args.size) {
+        throw CuicError("design requires snapshot, prnthmd or plugin")
+    }
+    // The editable-canvas surface is its own project. cuic only reaches it through an installed
+    // plugin, so an ordinary CangHui checkout keeps working with no design tool present.
+    if (args[start] == "plugin") {
+        return designPluginCommand(args, start + 1)
+    }
+    if (args[start] == "prnthmd") {
+        return designHmdCommand(args, start + 1)
+    }
+    if (args[start] != "snapshot") {
+        throw CuicError("design requires snapshot, prnthmd or plugin")
     }
     requireDebugChannelBuild("cuic design snapshot")
     let parsed = parseProbeTarget(args, start + 1, true, allowDesignVersion: true)
@@ -243,6 +254,33 @@ func designCommand(args: Array<String>, start: Int64): Int64 {
         else { "@cui-design-snapshot\n" }) + parsed.script
     runProbeExchange(parsed.project, "cui.probe.run", parsed.name + "\n" + request,
         parsed.name, true)
+}
+
+/** Reports or exercises the design plugin without ever requiring one to be installed. */
+func designPluginCommand(args: Array<String>, start: Int64): Int64 {
+    let action = if (start < args.size) { args[start] } else { "status" }
+    if (action == "status") {
+        return designPluginStatusCommand()
+    }
+    throw CuicError("unknown design plugin action ${action}")
+}
+
+/**
+ * Projected design export, delivered through the installed plugin.
+ *
+ * A missing plugin is an error here. An empty canvas reported as success would look like a page with
+ * no controls, which is a wrong answer rather than an absent tool.
+ */
+func designHmdCommand(args: Array<String>, start: Int64): Int64 {
+    requireDebugChannelBuild("cuic design prnthmd")
+    let parsed = parseProbeTarget(args, start, true, allowDesignVersion: true)
+    if (parsed.json) { throw CuicError("design prnthmd emits a canvas document, not probe JSON") }
+    let request = (if (parsed.computedTruth) { "@cui-design-snapshot-v2-computed\n" }
+        else { "@cui-design-snapshot-v2\n" }) + parsed.script
+    return runProbeExchange(parsed.project, "cui.probe.run", parsed.name + "\n" + request,
+        parsed.name, true, transform: { payload =>
+            renderCanvasWithPlugin(payload, parsed.name)
+        })
 }
 
 func uiCommand(args: Array<String>, start: Int64): Int64 {
@@ -372,7 +410,8 @@ func parseProbeTarget(args: Array<String>, start: Int64, allowScript: Bool,
 }
 
 func runProbeExchange(projectValue: String, endpoint: String, payload: String,
-    probeName: String, json: Bool, quiet!: Bool = false): Int64 {
+    probeName: String, json: Bool, quiet!: Bool = false,
+    transform!: ?(String) -> String = None): Int64 {
     let project = normalizeKModePath(projectValue)
     let framework = ensureFrameworkRoot(project)
     let context = ExecutionContext(project, framework)
@@ -400,11 +439,17 @@ func runProbeExchange(projectValue: String, endpoint: String, payload: String,
             if (!response.ok) {
                 throw CuicError("probe ${response.status} (${response.errorCode}): ${response.errorMessage}")
             }
-            let rendered = if (json && !startsWithText(trimAscii(response.payload), "{")) {
+            // A transform lets a command consume the export rather than print it; without one the raw
+            // payload flows through exactly as before.
+            let effectivePayload = match (transform) {
+                case Some(apply) => apply(response.payload)
+                case None => response.payload
+            }
+            let rendered = if (json && !startsWithText(trimAscii(effectivePayload), "{")) {
                 "{\"protocol\":\"cui.probe.v0\",\"probe\":" + cuicJsonQuote(probeName) +
-                    ",\"ok\":true,\"result\":" + cuicJsonQuote(response.payload) + "}"
+                    ",\"ok\":true,\"result\":" + cuicJsonQuote(effectivePayload) + "}"
             } else {
-                response.payload
+                effectivePayload
             }
             if (!rendered.isEmpty()) { println(rendered) }
             let exitCode = session.close()
