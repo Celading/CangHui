@@ -67,7 +67,7 @@ public class MotionValue {
             start = current; goal = target; elapsed = 0; moving = current != goal
             timing = spec
         }
-        if (moving) { ctx.requestFrame() }
+        if (moving) { ctx.requestFrame(FrameDemand.Animation) }
         recordProbeAnimation(ctx, "motion-value", timing.duration, easingName(timing.easing), current, goal)
         current
     }

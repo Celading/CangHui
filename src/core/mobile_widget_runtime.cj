@@ -1,5 +1,6 @@
 package chui.core
 
+import std.collection.ArrayList
 import sdl.{DrawIrCommand, FrameInfo, MouseButton, Rect, Renderer, UiEvent, registeredFontFaces}
 
 /**
@@ -51,6 +52,13 @@ public class MobileWidgetRuntime {
     private let frameGate = HostFrameGate()
     private var refreshRateHz: ?UInt32 = None
     private var lastEnvelope: ?HostFrameEnvelope = None
+    // Dirty signals beyond the tree's own frame requests. A State write bumps the global state
+    // generation, an input event or a view/surface replacement marks the host dirty. Without
+    // these a host gating on needsFrameAt would draw the first frame and then miss a button tap
+    // that changed state but did not animate.
+    private var hostDirty = true
+    private var lastRenderedStateGeneration: UInt64 = 0
+    private var lastRenderedSurfaceGeneration: UInt64 = 0
 
     public init(theme!: Theme = Theme.light(), clock!: ?FrameClock = None) {
         this.ctx = UiContext(renderer, theme)
@@ -98,6 +106,7 @@ public class MobileWidgetRuntime {
     public func setSurfaceGeneration(generation: UInt64): Unit {
         frameGate.setSurfaceGeneration(generation)
         retainedSceneSurfaceGeneration = UInt64.Max
+        hostDirty = true
     }
 
     public func surfaceGeneration(): UInt64 { frameGate.surfaceGeneration() }
@@ -135,6 +144,96 @@ public class MobileWidgetRuntime {
     public func takeFrameDemandMask(): Int64 { ctx.takeFrameDemandMask() }
 
     /**
+     * Whether the tree has asked for another frame, without consuming the request.
+     *
+     * A host polling every display tick needs a question it can ask before deciding to
+     * render. [takeFrameDemandMask] is read-and-clear, so using it as a gate loses the demand
+     * on the first skipped tick; this query never clears anything. The request is consumed by
+     * the next rendered frame.
+     */
+    public func frameRequestPending(): Bool { ctx.frameRequestPending() }
+
+    /**
+     * Whether a frame is wanted at `nowMs` (immediate request or due scheduled deadline).
+     * Non-consuming.
+     */
+    public func frameNeededAt(nowMs: UInt64): Bool { ctx.frameNeededAt(nowMs) }
+
+    /**
+     * Whether the host should render at `nowMs`: the first frame is always admitted, later
+     * frames only when the tree asked or a scheduled deadline came due. Non-consuming.
+     */
+    public func needsFrameAt(nowMs: UInt64): Bool {
+        if (frameCount == 0 || hostDirty) { return true }
+        if (ctx.frameNeededAt(nowMs)) { return true }
+        if (currentStateGeneration() != lastRenderedStateGeneration) { return true }
+        frameGate.surfaceGeneration() != lastRenderedSurfaceGeneration
+    }
+
+    /**
+     * Why the next frame is wanted, for a host deciding whether to render. Empty when nothing
+     * asked. Non-consuming; mirrors what [needsFrameAt] considers besides the first frame and
+     * state/surface dirtiness.
+     */
+    public func pendingFrameReasons(nowMs: UInt64): Array<String> {
+        let names = ArrayList<String>()
+        if (ctx.frameRequestPending()) {
+            for (name in ctx.frameDemandNames()) { names.add(name) }
+        }
+        if (ctx.needsScheduledFrameAt(nowMs)) {
+            if (!names.contains("scheduled_frame")) { names.add("scheduled_frame") }
+        }
+        if (currentStateGeneration() != lastRenderedStateGeneration) {
+            if (!names.contains("state_write")) { names.add("state_write") }
+        }
+        if (frameGate.surfaceGeneration() != lastRenderedSurfaceGeneration) {
+            if (!names.contains("surface_change")) { names.add("surface_change") }
+        }
+        names.toArray()
+    }
+
+    /** Milliseconds until the next wanted frame, or `None` when nothing is pending. */
+    public func nextFrameDelayMs(nowMs: UInt64): ?UInt64 { ctx.nextFrameDelayMs(nowMs) }
+
+    /** Enables the bounded, opt-in frame-scheduling diagnostic log. Off by default. */
+    public func enableSchedulingDiagnostics(maxEntries!: Int64 = 128): Unit {
+        ctx.enableSchedulingDiagnostics(maxEntries: maxEntries)
+    }
+
+    /** Disables and clears the frame-scheduling diagnostic log. */
+    public func disableSchedulingDiagnostics(): Unit { ctx.disableSchedulingDiagnostics() }
+
+    /** Drops recorded scheduling entries while keeping the switch state. */
+    public func clearSchedulingDiagnostics(): Unit { ctx.clearSchedulingDiagnostics() }
+
+    /** Whether scheduling diagnostics are recording. */
+    public func schedulingDiagnosticsEnabled(): Bool { ctx.schedulingDiagnosticsEnabled() }
+
+    /** Retained scheduling entries; bounded by the configured cap. */
+    public func schedulingDiagnosticsCount(): Int64 { ctx.schedulingDiagnosticsCount() }
+
+    /** Entries dropped because the bounded log was full. */
+    public func schedulingDiagnosticsDropped(): Int64 { ctx.schedulingDiagnosticsDropped() }
+
+    /** Copy of retained scheduling entries, oldest first. */
+    public func schedulingDiagnosticsSnapshot(): Array<FrameScheduleEntry> {
+        ctx.schedulingDiagnosticsSnapshot()
+    }
+
+    /** Records a host-observed decision about one tick; a no-op while diagnostics are off. */
+    public func recordFrameSchedule(
+        outcome: FrameScheduleOutcome,
+        elapsedMs: UInt64,
+        frameId!: UInt64 = 0,
+        demandMask!: Int64 = 0,
+        presentedCount!: ?Int64 = None,
+        presentedSource!: PresentedCountSource = PresentedCountSource.Unverified
+    ): Unit {
+        ctx.recordFrameSchedule(outcome, elapsedMs, frameId: frameId, demandMask: demandMask,
+            presentedCount: presentedCount, presentedSource: presentedSource)
+    }
+
+    /**
      * Names of the reasons in [takeFrameDemandMask], stable spelling.
      *
      * Delegates through a differently named entry on purpose. Writing `frameDemandNames(mask)`
@@ -164,6 +263,7 @@ public class MobileWidgetRuntime {
         this.body = value
         clearRetainedScene()
         renderer.clearDrawIr()
+        hostDirty = true
     }
 
     public func hasBody(): Bool { body.isSome() }
@@ -196,6 +296,7 @@ public class MobileWidgetRuntime {
                 keyValue: None<MobileSceneCacheKey>)
         }
         this.retainedSceneKey = Some(key)
+        hostDirty = true
     }
 
     /** The latest static command-layer cache decision. It never implies GPU target reuse. */
@@ -251,9 +352,43 @@ public class MobileWidgetRuntime {
 
     public func dispatchEvent(event: UiEvent): Bool {
         inputCount += 1
-        match (root) {
-            case Some(widget) => widget.handle(ctx, event)
-            case None => false
+        hostDirty = true
+        let target = match (root) {
+            case Some(widget) => widget
+            case None => return false
+        }
+        match (event) {
+            case UiEvent.PointerCancelled =>
+                let _ = ctx.cancelPointerInteraction(target)
+                return true
+            case UiEvent.MouseMove(x, y) =>
+                ctx.mouseX = x
+                ctx.mouseY = y
+                ctx.beginHoverTest()
+                let consumed = if (ctx.dispatchOverlay(event)) { true } else { target.handle(ctx, event) }
+                ctx.settleHover()
+                return consumed
+            case UiEvent.MouseDown(_, x, y) =>
+                ctx.mouseX = x
+                ctx.mouseY = y
+                ctx.leftMouseDown = true
+                ctx.recordPress(x, y)
+                if (ctx.dispatchOverlay(event)) { return true }
+                ctx.beginPointerPress()
+                let consumed = target.handle(ctx, event)
+                ctx.settleFocusAfterPress()
+                return consumed
+            case UiEvent.MouseUp(_, x, y) =>
+                ctx.mouseX = x
+                ctx.mouseY = y
+                let consumed = if (ctx.dispatchOverlay(event)) { true } else { target.handle(ctx, event) }
+                ctx.leftMouseDown = false
+                ctx.clearDrag()
+                ctx.clearPress()
+                return consumed
+            case _ =>
+                let consumed = if (ctx.dispatchOverlay(event)) { true } else { target.handle(ctx, event) }
+                return consumed
         }
     }
 
@@ -347,7 +482,12 @@ public class MobileWidgetRuntime {
     private func renderAdmitted(
         width: Float32, height: Float32, frame: FrameInfo, generation: UInt64): String {
         match (frameGate.admit(generation)) {
-            case Some(rejection) => rejectedFrameReport(rejection)
+            case Some(rejection) =>
+                if (ctx.schedulingDiagnosticsEnabled()) {
+                    ctx.recordFrameSchedule(FrameScheduleOutcome.RefusedStaleSurface, ctx.frame.elapsedMs,
+                        frameId: lastIdentity.frameId, demandMask: ctx.frameDemandMask())
+                }
+                rejectedFrameReport(rejection)
             case None => renderFrameWithClock(width, height, frame)
         }
     }
@@ -438,6 +578,18 @@ public class MobileWidgetRuntime {
         ctx.viewportHeight = height
         ctx.displayScale = 1.0
         ctx.fontScale = 1.0
+        // The frame boundary consumes the pending request before this frame starts. Requests
+        // raised while the tree handles or draws this frame belong to the next frame, so a
+        // host polling needsFrameAt sees them after the render and does not lose them. The
+        // demand mask is snapshotted without clearing: a host still owns its read-and-clear.
+        let frameDemandAtStart = ctx.frameDemandMask()
+        let _ = ctx.takeFrameRequest(ctx.frame.elapsedMs)
+        // Dirty inputs observed before this frame are consumed by rendering it. Anything
+        // written during build/layout/event/draw raises the generation again or requests a
+        // frame and is therefore seen as pending for the next tick.
+        let stateAtStart = currentStateGeneration()
+        let surfaceAtStart = frameGate.surfaceGeneration()
+        hostDirty = false
         renderer.clearDrawIr()
         // Phase measurement is unconditional and costs a clock read per boundary. A mobile host
         // that cannot measure its own frame has nothing to report but a guess, and the consumer
@@ -489,6 +641,13 @@ public class MobileWidgetRuntime {
             pendingClose = true
             ctx.shouldClose = false
         }
+        // Overlays and tooltips are re-registered by the tree on every draw, so stale entries
+        // from the previous frame must go before the tree is drawn again — the mobile host has
+        // no separate shell loop that would otherwise clear them.
+        ctx.clearTooltip()
+        ctx.clearActiveOverlay()
+        ctx.clearTextInputAnchor()
+        ctx.clearEditingBackClaim()
         renderer.beginScene(width, height, ctx.theme.bg)
         let afterBegin = clock.nowNanos()
         phases.add(FramePhase.Begin, afterBegin - mark)
@@ -529,6 +688,11 @@ public class MobileWidgetRuntime {
         } else {
             widget.draw(ctx)
         }
+        // Ink ripples, tooltip (only when no dialog owns the screen) and interactive
+        // overlays sit above the tree, in the same order the desktop loop paints them.
+        ctx.drawInkRipples()
+        if (!ctx.hasOverlay()) { drawTooltip(ctx, width, height) }
+        ctx.drawActiveOverlay()
         renderer.endScene()
         let afterTree = clock.nowNanos()
         phases.add(FramePhase.Tree, afterTree - mark)
@@ -536,6 +700,12 @@ public class MobileWidgetRuntime {
         // with no supersampled resolve stage, so a nonzero value here would be invented.
         phases.completeFrame()
         frameCountMeasured += 1
+        lastRenderedStateGeneration = stateAtStart
+        lastRenderedSurfaceGeneration = surfaceAtStart
+        if (ctx.schedulingDiagnosticsEnabled()) {
+            ctx.recordFrameSchedule(FrameScheduleOutcome.Rendered, ctx.frame.elapsedMs,
+                frameId: lastIdentity.frameId, demandMask: frameDemandAtStart)
+        }
         drawIrReport(width, height, retainedMode: retainedMode)
     }
 

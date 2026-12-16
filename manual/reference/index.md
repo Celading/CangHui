@@ -32,6 +32,7 @@
 - [公开资产边界](../docs/public-asset-boundary.md)
 - [CI 证据与分道](ci-evidence.zh-CN.md)
 - [Frame record / 帧记录](frame-record.md)
+- [Mobile frame scheduling diagnostics](mobile-frame-scheduling.md)
 - [调试协议决策](protocol-decision.zh-CN.md)
 - [减少动效策略](reduced-motion.zh-CN.md)
 - [场景 diff 与事务回执](scene-diff-receipt.zh-CN.md)

@@ -29,7 +29,7 @@ private class PropertyMotionTrack {
         if (animator.goal != target) {
             animator.target(target)
         }
-        if (!animator.settled()) { ctx.requestFrame() }
+        if (!animator.settled()) { ctx.requestFrame(FrameDemand.Animation) }
         animator.value
     }
 }

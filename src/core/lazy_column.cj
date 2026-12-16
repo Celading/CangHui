@@ -158,7 +158,7 @@ public class LazyColumn <: Widget {
             (content <= rect.h || clamped + rect.h >= content - reachEndThreshold)
         if (reachEndGate.schedule(count, reachEndRevision, nearEnd,
             reachEndLoading, reachEndHasMore && reachEndAction.isSome())) {
-            ctx.requestFrame()
+            ctx.requestFrame(FrameDemand.ScheduledFrame)
         }
         let stride = itemHeight + spacing
         let contentWidth = if (content > rect.h) {

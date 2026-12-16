@@ -66,7 +66,7 @@ public class Spring {
         tick(ctx.frame.deltaMs)
         recordProbeAnimation(ctx, "spring", UInt64(0), "spring", current, goal)
         if (!settled()) {
-            ctx.requestFrame()
+            ctx.requestFrame(FrameDemand.Animation)
         }
         current
     }
@@ -199,7 +199,7 @@ public class Animator {
         tick(ctx.frame.deltaMs)
         recordProbeAnimation(ctx, "animator", UInt64(durationMs), easingName(easing), current, to)
         if (!settled()) {
-            ctx.requestFrame()
+            ctx.requestFrame(FrameDemand.Animation)
         }
         current
     }
@@ -354,7 +354,7 @@ public class Pulse {
             tickedAtMs = ctx.frame.elapsedMs
             tick(ctx.frame.deltaMs)
         }
-        ctx.requestFrame()
+        ctx.requestFrame(FrameDemand.Animation)
         recordProbeAnimation(ctx, "pulse", UInt64(periodMs), easingName(easing), value, 1.0)
         value
     }

@@ -179,7 +179,7 @@ public class FrameHandler <: Widget {
                 // A normal frame hook is a per-frame contract. Product bridges with bounded work
                 // may opt out after the callback drains its final item, avoiding one retained
                 // FrameHandler turning an otherwise static surface into a permanent repaint loop.
-                if (keepsAlive()) { ctx.requestFrame() }
+                if (keepsAlive()) { ctx.requestFrame(FrameDemand.FrameHandler) }
                 let _ = child.handle(ctx, event)
                 return false
             case _ => return child.handle(ctx, event)

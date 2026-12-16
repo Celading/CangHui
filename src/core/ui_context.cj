@@ -272,7 +272,7 @@ public class UiContext {
         reportedRotation = event.rotation
         lastRotationEvent = Some(event)
         if (changed) {
-            requestFrame()
+            requestFrame(FrameDemand.Rotation)
         }
     }
 
@@ -432,6 +432,10 @@ public class UiContext {
     private var heartbeatCount: Int64 = 0
     private var lastHeartbeatMs: UInt64 = 0
     private var scheduledFrameAtMs: ?UInt64 = None
+    // Opt-in diagnostics for scheduling. Off by default: a host that never enables it pays no
+    // per-frame allocation beyond the existing demand mask. When enabled, each rendered frame
+    // records why it ran (or what was skipped), bounded so a long session cannot grow without limit.
+    private let schedulingDiagnostics = FrameSchedulingDiagnostics()
 
     /**
      * Requests that the next frame be rendered even if no input arrived and no state changed. Call this
@@ -471,6 +475,90 @@ public class UiContext {
     public func takeFrameDemandMask(): Int64 { demandTracker.take() }
 
     /**
+     * Whether an immediate frame request is pending, without consuming it.
+     *
+     * Unlike [takeFrameRequest], reading this never clears the request: a host may ask
+     * repeatedly before deciding to render or skip, and a query that consumed its answer
+     * would make the skipped demand disappear. Scheduling still consumes it at the frame
+     * boundary through the host-owned path.
+     */
+    public func frameRequestPending(): Bool { continuousFrameRequested }
+
+    /**
+     * Whether the next frame is wanted at `nowMs`, counting a due scheduled request.
+     *
+     * Non-consuming for the same reason as [frameRequestPending].
+     */
+    public func frameNeededAt(nowMs: UInt64): Bool {
+        if (continuousFrameRequested) { return true }
+        match (scheduledFrameAtMs) {
+            case Some(dueAt) => nowMs >= dueAt
+            case None => false
+        }
+    }
+
+    /**
+     * Milliseconds until the next wanted frame, or `None` when nothing is pending.
+     *
+     * `Some(0)` means the frame is wanted now (immediate request or a due deadline).
+     * Non-consuming.
+     */
+    public func nextFrameDelayMs(nowMs: UInt64): ?UInt64 {
+        if (continuousFrameRequested) { return Some(UInt64(0)) }
+        scheduledFrameDelayMs(nowMs)
+    }
+
+    /** Whether a scheduled frame deadline has come due. Non-consuming. */
+    public func needsScheduledFrameAt(nowMs: UInt64): Bool {
+        match (scheduledFrameAtMs) {
+            case Some(dueAt) => nowMs >= dueAt
+            case None => false
+        }
+    }
+
+    /** Enables the bounded, opt-in frame-scheduling diagnostic log. Off by default. */
+    public func enableSchedulingDiagnostics(maxEntries!: Int64 = 128): Unit {
+        schedulingDiagnostics.enable(maxEntries: maxEntries)
+    }
+
+    /** Disables and clears the frame-scheduling diagnostic log. */
+    public func disableSchedulingDiagnostics(): Unit {
+        schedulingDiagnostics.disable()
+    }
+
+    /** Drops every recorded scheduling observation while keeping the switch state. */
+    public func clearSchedulingDiagnostics(): Unit {
+        schedulingDiagnostics.clear()
+    }
+
+    /** Whether scheduling diagnostics are currently recording. */
+    public func schedulingDiagnosticsEnabled(): Bool { schedulingDiagnostics.isEnabled() }
+
+    /** Number of retained scheduling entries. */
+    public func schedulingDiagnosticsCount(): Int64 { schedulingDiagnostics.count() }
+
+    /** Oldest entries dropped because the bounded log was full. */
+    public func schedulingDiagnosticsDropped(): Int64 { schedulingDiagnostics.droppedCount() }
+
+    /** A copy of the retained entries, oldest first. */
+    public func schedulingDiagnosticsSnapshot(): Array<FrameScheduleEntry> {
+        schedulingDiagnostics.snapshot()
+    }
+
+    /** Records a host-observed decision about one frame; a no-op while diagnostics are off. */
+    public func recordFrameSchedule(
+        outcome: FrameScheduleOutcome,
+        elapsedMs: UInt64,
+        frameId!: UInt64 = 0,
+        demandMask!: Int64 = 0,
+        presentedCount!: ?Int64 = None,
+        presentedSource!: PresentedCountSource = PresentedCountSource.Unverified
+    ): Unit {
+        schedulingDiagnostics.record(outcome, elapsedMs, frameId: frameId, demandMask: demandMask,
+            presentedCount: presentedCount, presentedSource: presentedSource)
+    }
+
+    /**
      * One unconditional loop tick.
      *
      * Distinct from a frame on purpose. A watchdog must stay alive while the screen is idle —
@@ -497,6 +585,7 @@ public class UiContext {
      * Repeated requests keep the earliest deadline.
      */
     public func requestFrameAfter(delayMs: UInt64): Unit {
+        demandTracker.record(FrameDemand.ScheduledFrame)
         let delay = max(UInt64(1), delayMs)
         let dueAt = frame.elapsedMs + delay
         match (scheduledFrameAtMs) {
@@ -558,7 +647,7 @@ public class UiContext {
         inkRipples.add(InkRippleOverlay(id, frame, x, y, this.frame.elapsedMs,
             theme.motionLevel.automaticDuration(INK_RIPPLE_MS), theme.motionLevel.amplitude(),
             resolvedColor, cornerRadius))
-        requestFrame()
+        requestFrame(FrameDemand.InputFeedback)
     }
 
     /** Cancels a control-local ripple when its pointer press leaves the hit target. */
@@ -598,7 +687,7 @@ public class UiContext {
             i -= 1
         }
         if (active) {
-            requestFrame()
+            requestFrame(FrameDemand.InputFeedback)
         }
     }
 
@@ -881,7 +970,7 @@ public class UiContext {
             case Some(claim) =>
                 if (!claim.hasPreedit()) { return false }
                 claim.cancelComposition()
-                requestFrame()
+                requestFrame(FrameDemand.InputFeedback)
                 true
             case None => false
         }
@@ -1025,7 +1114,7 @@ public class UiContext {
             clearPress()
             pointerCaptureId = ""
             cancellingPointer = false
-            requestFrame()
+            requestFrame(FrameDemand.InputFeedback)
         }
         handled
     }

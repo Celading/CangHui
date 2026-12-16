@@ -302,7 +302,7 @@ public class InteractionSurface <: Widget {
                         gestureRuntime.longPressFired = true
                         match (gestureHandlers.onLongPress) { case Some(callback) => callback() case None => () }
                     } else {
-                        ctx.requestFrame()
+                        ctx.requestFrame(FrameDemand.InputFeedback)
                     }
                 }
                 return false
@@ -349,7 +349,7 @@ public class InteractionSurface <: Widget {
                 ctx.focus(controlId)
                 ctx.press(controlId)
                 gestureRuntime.begin(ctx.frame.elapsedMs, x, y)
-                if (gestureHandlers.onLongPress.isSome()) { ctx.requestFrame() }
+                if (gestureHandlers.onLongPress.isSome()) { ctx.requestFrame(FrameDemand.InputFeedback) }
                 ctx.startInkRipple(controlId, frame, x, y, color: Some(material.ink),
                     cornerRadius: surfaceShape.cornerRadius())
                 return true
