@@ -48,32 +48,56 @@ internal class TextAreaWrapLayout {
                 text[logicalEnd - 1] == UInt8(13) && text[logicalEnd] == UInt8(10)) {
                 logicalEnd - 1
             } else { logicalEnd }
+            let hardBreak = logicalEnd < text.size
             if (logicalStart == contentEnd) {
                 built.add(TextAreaVisualLine(logicalLine: logicalLine, startByte: logicalStart,
-                    endByte: contentEnd, width: 0.0, hardBreak: logicalEnd < text.size))
+                    endByte: contentEnd, width: 0.0, hardBreak: hardBreak))
             } else {
-                var segmentStart = logicalStart
-                var cursor = logicalStart
-                while (cursor < contentEnd) {
-                    let next = min(contentEnd, boundaries.next(cursor))
-                    let candidate = text[segmentStart..next]
-                    let candidateWidth = ctx.renderer.textWidth(candidate, pointSize: typography.pointSize, style: typography.style, font: typography.font)
-                    if (cursor > segmentStart && candidateWidth > this.width) {
-                        let value = text[segmentStart..cursor]
+                // Whole-line fast path: one measurement covers every row that fits, including
+                // all ordinary short lines and code rows, without touching grapheme ordinals.
+                let wholeWidth = textAreaWidth(ctx, text, logicalStart, contentEnd, typography)
+                if (wholeWidth <= this.width) {
+                    built.add(TextAreaVisualLine(logicalLine: logicalLine, startByte: logicalStart,
+                        endByte: contentEnd, width: wholeWidth, hardBreak: hardBreak))
+                } else {
+                    // Over-wide line: binary search the longest grapheme-boundary prefix that fits
+                    // (always at least one grapheme, matching the old linear scan's minimum).
+                    let endOrdinal = boundaries.ordinalFloor(contentEnd)
+                    var segmentStart = logicalStart
+                    var segmentOrdinal = boundaries.ordinalFloor(logicalStart)
+                    while (segmentStart < contentEnd) {
+                        let firstOrdinal = segmentOrdinal + 1
+                        let firstEnd = min(contentEnd, boundaries.boundary(firstOrdinal))
+                        let firstWidth = textAreaWidth(ctx, text, segmentStart, firstEnd, typography)
+                        var chosenOrdinal = firstOrdinal
+                        var chosenEnd = firstEnd
+                        var chosenWidth = firstWidth
+                        if (firstWidth <= this.width && firstOrdinal < endOrdinal) {
+                            var low = firstOrdinal
+                            var lowWidth = firstWidth
+                            var high = endOrdinal + 1
+                            while (low + 1 < high) {
+                                let mid = low + (high - low) / 2
+                                let midEnd = min(contentEnd, boundaries.boundary(mid))
+                                let midWidth = textAreaWidth(ctx, text, segmentStart, midEnd, typography)
+                                if (midWidth <= this.width) {
+                                    low = mid
+                                    lowWidth = midWidth
+                                } else {
+                                    high = mid
+                                }
+                            }
+                            chosenOrdinal = low
+                            chosenEnd = min(contentEnd, boundaries.boundary(low))
+                            chosenWidth = lowWidth
+                        }
                         built.add(TextAreaVisualLine(logicalLine: logicalLine, startByte: segmentStart,
-                            endByte: cursor,
-                            width: ctx.renderer.textWidth(value, pointSize: typography.pointSize, style: typography.style, font: typography.font),
-                            hardBreak: false))
-                        segmentStart = cursor
-                    } else {
-                        cursor = next
+                            endByte: chosenEnd, width: chosenWidth,
+                            hardBreak: hardBreak && chosenEnd == contentEnd))
+                        segmentStart = chosenEnd
+                        segmentOrdinal = chosenOrdinal
                     }
                 }
-                let value = text[segmentStart..contentEnd]
-                built.add(TextAreaVisualLine(logicalLine: logicalLine, startByte: segmentStart,
-                    endByte: contentEnd,
-                    width: ctx.renderer.textWidth(value, pointSize: typography.pointSize, style: typography.style, font: typography.font),
-                    hardBreak: logicalEnd < text.size))
             }
             if (logicalEnd >= text.size) { break }
             logicalStart = nextTextBoundary(text, logicalEnd)
@@ -85,13 +109,18 @@ internal class TextAreaWrapLayout {
     func rowForOffset(offset: Int64): Int64 {
         if (lines.isEmpty()) { return 0 }
         let value = min(max(offset, Int64(0)), text.size)
-        for (i in 0..lines.size) {
-            let line = lines[i]
-            if (value < line.endByte || (value == line.endByte &&
-                (i + 1 == lines.size || lines[i + 1].startByte != value))) {
-                return i
-            }
+        // First visual row whose endByte lies strictly after the byte offset.
+        var low: Int64 = 0
+        var high: Int64 = lines.size
+        while (low < high) {
+            let mid = low + (high - low) / 2
+            if (lines[mid].endByte > value) { high = mid } else { low = mid + 1 }
         }
+        if (low > 0 && lines[low - 1].endByte == value &&
+            (low == lines.size || lines[low].startByte != value)) {
+            return low - 1
+        }
+        if (low < lines.size) { return low }
         lines.size - 1
     }
 
@@ -105,23 +134,88 @@ internal class TextAreaWrapLayout {
     func hit(ctx: UiContext, row: Int64, x: Float32): Int64 {
         if (lines.isEmpty()) { return 0 }
         let line = lines[min(max(row, Int64(0)), lines.size - 1)]
+        if (line.startByte == line.endByte) { return line.endByte }
         let value = text[line.startByte..line.endByte]
         let index = GraphemeIndex(value)
-        var current = line.startByte
-        var previous: Float32 = 0.0
-        var ordinal: Int64 = 1
-        while (ordinal <= index.count) {
-            let next = line.startByte + index.boundary(ordinal)
-            let nextWidth = ctx.renderer.textWidth(text[line.startByte..next], pointSize: typography.pointSize, style: typography.style, font: typography.font)
-            if (x < (previous + nextWidth) / 2.0) {
-                return current
-            }
-            current = next
-            previous = nextWidth
-            ordinal += 1
+        let total = index.count
+        // First grapheme whose midpoint is right of x; widths grow with the prefix, so binary.
+        var low: Int64 = 1
+        var high: Int64 = total + 1
+        while (low < high) {
+            let mid = low + (high - low) / 2
+            let midPrefixEnd = line.startByte + index.boundary(mid)
+            let midWidth = ctx.renderer.textWidth(text[line.startByte..midPrefixEnd],
+                pointSize: typography.pointSize, style: typography.style, font: typography.font)
+            let previousWidth = ctx.renderer.textWidth(value[0..index.boundary(mid - 1)],
+                pointSize: typography.pointSize, style: typography.style, font: typography.font)
+            if (x < (previousWidth + midWidth) / 2.0) { high = mid } else { low = mid + 1 }
         }
-        line.endByte
+        if (low > total) { return line.endByte }
+        line.startByte + index.boundary(low - 1)
     }
+}
+
+/*
+ * Bounded soft-wrap cache keyed by the display projection revision (text + IME preedit), the
+ * clamped layout width, and the complete typography/environment key. Viewport resolution can
+ * evaluate more than one width inside a single pass (with and without the scrollbar inset), so
+ * a few recent entries are kept. A static frame reuses the rows measured during layout, and the
+ * public visual-row queries share the same instance.
+ */
+internal class TextAreaWrapCache {
+    private static let CAPACITY: Int64 = 4
+    private var entries: ArrayList<WrapCacheEntry> = ArrayList<WrapCacheEntry>()
+    private var builds: Int64 = 0
+
+    func resolve(ctx: UiContext, text: String, width: Float32, revision: UInt64,
+        typography: TextAreaTypography): TextAreaWrapLayout {
+        let clampedWidth = max(Float32(1.0), width)
+        let typographyKey = typography.key(ctx)
+        for (i in 0..entries.size) {
+            let entry = entries[i]
+            if (entry.revision == revision && entry.width == clampedWidth &&
+                entry.typography == typographyKey) {
+                return entry.layout
+            }
+        }
+        let layout = TextAreaWrapLayout(ctx, text, width, typography: typography)
+        entries.add(WrapCacheEntry(revision, clampedWidth, typographyKey, layout))
+        if (entries.size > CAPACITY) {
+            // Evict the oldest width; the current revision's hot widths stay resident.
+            entries.remove(at: 0)
+        }
+        builds += 1
+        layout
+    }
+
+    func buildCount(): Int64 { builds }
+
+    func resetBuildCount(): Unit { builds = 0 }
+}
+
+internal class WrapCacheEntry {
+    let revision: UInt64
+    let width: Float32
+    let typography: String
+    let layout: TextAreaWrapLayout
+
+    init(revision: UInt64, width: Float32, typography: String, layout: TextAreaWrapLayout) {
+        this.revision = revision
+        this.width = width
+        this.typography = typography
+        this.layout = layout
+    }
+}
+
+private func textAreaWidth(
+    ctx: UiContext,
+    text: String,
+    start: Int64,
+    end: Int64,
+    typography: TextAreaTypography
+): Float32 {
+    ctx.renderer.textWidth(text[start..end], pointSize: typography.pointSize,
+        style: typography.style, font: typography.font)
 }
 
 internal func drawWrappedTextArea(
