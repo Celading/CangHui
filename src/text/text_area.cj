@@ -147,6 +147,7 @@ public class TextArea <: Widget {
     private let history: UndoHistory
     private let boundaryCache: TextBoundaryCache
     private let lineCache: TextLineCache
+    private let wrapCache: TextAreaWrapCache
     private let displayCache: TextAreaDisplayCache
     private let nativeCache: TextAreaNativeCache
     private let lastObservedDisplay: State<UInt64>
@@ -222,6 +223,7 @@ public class TextArea <: Widget {
         }.value
         this.history = localState<UndoHistory>("TextArea:${ident}:history") {UndoHistory()}.value
         this.lineCache = localState<TextLineCache>("TextArea:${ident}:lines") {TextLineCache()}.value
+        this.wrapCache = localState<TextAreaWrapCache>("TextArea:${ident}:wrap") {TextAreaWrapCache()}.value
         this.decorationCache = localState<TextAreaDecorationCache>("TextArea:${ident}:decorations") {
             TextAreaDecorationCache()
         }.value
@@ -294,19 +296,19 @@ public class TextArea <: Widget {
     /** Returns the measured visual rows for the current displayed text. */
     public func visualLines(ctx: UiContext, width: Float32): Array<TextAreaVisualLine> {
         refreshTypography(ctx)
-        TextAreaWrapLayout(ctx, display().text, width, typography: activeTypography).lines
+        resolveWrapLayout(ctx, width).lines
     }
 
     /** Maps a displayed byte offset to its measured visual row. */
     public func visualLineForOffset(ctx: UiContext, offset: Int64, width: Float32): Int64 {
         refreshTypography(ctx)
-        TextAreaWrapLayout(ctx, display().text, width, typography: activeTypography).rowForOffset(offset)
+        resolveWrapLayout(ctx, width).rowForOffset(offset)
     }
 
     /** Maps a visual row and x position back to a displayed byte offset. */
     public func visualOffsetForPoint(ctx: UiContext, row: Int64, x: Float32, width: Float32): Int64 {
         refreshTypography(ctx)
-        TextAreaWrapLayout(ctx, display().text, width, typography: activeTypography).hit(ctx, row, x)
+        resolveWrapLayout(ctx, width).hit(ctx, row, x)
     }
 
     /** Shows or hides the vertical indicator without disabling vertical scrolling. */
@@ -437,9 +439,22 @@ public class TextArea <: Widget {
     private func wrapLayout(ctx: UiContext, width: Float32): ?TextAreaWrapLayout {
         match (wrapModeValue) {
             case TextAreaWrapMode.NoWrap => None
-            case TextAreaWrapMode.SoftWrap => Some(TextAreaWrapLayout(ctx, display().text, width, typography: activeTypography))
+            case TextAreaWrapMode.SoftWrap => Some(resolveWrapLayout(ctx, width))
         }
     }
+
+    // Soft-wrap rows are immutable for one display revision, width and typography; the bounded
+    // cache serves layout, draw, caret reveal, hit-testing and the public visual-row queries.
+    private func resolveWrapLayout(ctx: UiContext, width: Float32): TextAreaWrapLayout {
+        let projection = display()
+        wrapCache.resolve(ctx, projection.text, width, displayCache.revision, activeTypography)
+    }
+
+    /** Internal diagnostic: how many times this editor built soft-wrap rows (cache misses). */
+    internal func wrapBuildCount(): Int64 { wrapCache.buildCount() }
+
+    /** Internal diagnostic: resets the soft-wrap build counter for a measured frame window. */
+    internal func resetWrapBuildCount(): Unit { wrapCache.resetBuildCount() }
 
     private func visualRowCount(ctx: UiContext, width: Float32, docLines: Array<String>): Int64 {
         match (wrapLayout(ctx, width)) {

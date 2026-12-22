@@ -2,6 +2,13 @@
 
 本 changelog 只记录开发者可观察的公开变化。
 
+## Unreleased — TextArea SoftWrap 折行缓存与测量
+
+- `TextArea` 的 SoftWrap 视觉行新增按显示修订、布局宽度和字体环境键的有界缓存（每编辑器 4 个宽度）；
+  `layout`/`draw` 与 `visualLines`/`visualLineForOffset`/`visualOffsetForPoint` 共享缓存，静态帧不再重复折行。
+- `TextAreaWrapLayout` 增加整行快路径（整行不超宽直接单行）与超宽行按字素边界的二分断行；
+  `rowForOffset`/`hit` 改为二分查找。不改变公开 API、绑定文本或软换行语义。
+
 ## Unreleased — CI 证据与两条道
 
 - 新增 `scripts/ci-receipt.py`：每次 CI 产出机器可读回执（工具链、base revision、逐步退出码与
