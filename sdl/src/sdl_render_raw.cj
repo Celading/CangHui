@@ -84,6 +84,17 @@ foreign {
         pitch: Int32
     ): Bool
 
+    func SDL_UpdateYUVTexture(
+        texture: CPointer<Unit>,
+        rect: CPointer<SdlRect>,
+        yPlane: CPointer<UInt8>,
+        yPitch: Int32,
+        uPlane: CPointer<UInt8>,
+        uPitch: Int32,
+        vPlane: CPointer<UInt8>,
+        vPitch: Int32
+    ): Bool
+
     func SDL_SetRenderTarget(renderer: CPointer<Unit>, texture: CPointer<Unit>): Bool
 
     func SDL_GetRenderTarget(renderer: CPointer<Unit>): CPointer<Unit>

@@ -2,6 +2,14 @@
 
 本 changelog 只记录开发者可观察的公开变化。
 
+## Unreleased — sdl IYUV 流式纹理
+
+- `sdl` 新增平面 IYUV（YUV420P）流式纹理：`Renderer.createStreamingYuv420pTexture(pixelWidth, pixelHeight)`、
+  `Texture.updateYuv420p(yuv: Array<UInt8>)` 与三平面指针重载，配套 `SDL_UpdateYUVTexture` FFI 与
+  `SDL_PIXELFORMAT_IYUV`。
+- 宽高必须为正偶数；空指针、pitch 不足、缓冲区小于 W*H*3/2 抛出 `CuiException`。RGBA32 与 YUV420P
+  流式纹理的更新方法互斥，混用会报错。既有 RGBA32 API 不变。
+
 ## Unreleased — 原生内录（CANGHUI_RECORD_PIPE / cuic prntrec）
 
 - 桌面宿主层新增单进程原生内录：`CANGHUI_RECORD_PIPE`（输出 MP4 路径）、`CANGHUI_RECORD_FPS`

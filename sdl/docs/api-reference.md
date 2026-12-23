@@ -141,6 +141,14 @@
 - `texture(texture, destination, source=None): Unit`
 - `textureRotated(texture, destination, angle, options=TextureRenderOptions()): Unit`
 
+流式纹理扩展：
+
+- `createStreamingRgbaTexture(pixelWidth, pixelHeight): Texture`：创建 RGBA32 流式纹理。
+- `createStreamingYuv420pTexture(pixelWidth, pixelHeight): Texture`：创建平面 IYUV（YUV420P）流式纹理，宽高必须为正偶数。
+- `Texture.updateRgba(pixels, pitch): Unit` / `Texture.updateRgba(pixels: Array<UInt8>, pitch): Unit`：上传 RGBA32 像素；非 RGBA32 纹理调用会抛出 `CuiException`。
+- `Texture.updateYuv420p(yuv: Array<UInt8>): Unit`：上传紧凑排列的平面 IYUV 字节（Y = W*H，U = W*H/4，V = W*H/4）。
+- `Texture.updateYuv420p(yPlane, yPitch, uPlane, uPitch, vPlane, vPitch): Unit`：直接上传三个平面指针；空指针、pitch 不足或数组长度小于 W*H*3/2 都会抛出 `CuiException`。RGBA32 与 YUV420P 纹理的更新方法互斥，混用会报错。
+
 ## 窗口
 
 ### `WindowSpec`

@@ -30,14 +30,16 @@ public struct TextureRenderOptions {
 public class Texture <: Resource {
     internal let ptr: CPointer<Unit>
     private let streaming: Bool
+    private let yuv420p: Bool
     private var closed = false
 
     public let width: Float32
     public let height: Float32
 
-    internal init(ptr: CPointer<Unit>, streaming!: Bool = false) {
+    internal init(ptr: CPointer<Unit>, streaming!: Bool = false, yuv420p!: Bool = false) {
         this.ptr = ptr
         this.streaming = streaming
+        this.yuv420p = yuv420p
         var w: Float32 = 0.0
         var h: Float32 = 0.0
         ensureSdl(unsafe { SDL_GetTextureSize(ptr, inout w, inout h) }, "SDL_GetTextureSize")
@@ -75,6 +77,9 @@ public class Texture <: Resource {
         if (!streaming) {
             throw CuiException("Only a streaming texture can accept pixel updates.")
         }
+        if (yuv420p) {
+            throw CuiException("Cannot upload RGBA pixels into a YUV420P streaming texture.")
+        }
         validateStreamingPixels(pixels, Int32(width), pitch)
         ensureSdl(unsafe { SDL_UpdateTexture(ptr, CPointer<SdlRect>(), pixels, pitch) }, "SDL_UpdateTexture")
     }
@@ -86,12 +91,68 @@ public class Texture <: Resource {
     public func updateRgba(pixels: Array<UInt8>, pitch: Int32): Unit {
         ensureOpen()
         if (!streaming) { throw CuiException("Only a streaming texture can accept pixel updates.") }
+        if (yuv420p) { throw CuiException("Cannot upload RGBA pixels into a YUV420P streaming texture.") }
         let _ = validateStreamingArrayPixels(
             pixels, Int32(width), Int32(height), pitch)
         unsafe {
             var borrowed = acquireArrayRawData(pixels)
             try { updateRgba(borrowed.pointer, pitch) }
             finally { releaseArrayRawData(borrowed) }
+        }
+    }
+
+    /** Replaces planar IYUV (Y, U, V) planes of a YUV420P streaming texture during the renderer-owner frame. */
+    public func updateYuv420p(
+        yPlane: CPointer<UInt8>,
+        yPitch: Int32,
+        uPlane: CPointer<UInt8>,
+        uPitch: Int32,
+        vPlane: CPointer<UInt8>,
+        vPitch: Int32
+    ): Unit {
+        ensureOpen()
+        if (!streaming) {
+            throw CuiException("Only a streaming texture can accept pixel updates.")
+        }
+        if (!yuv420p) {
+            throw CuiException("Cannot upload YUV420P planes into a non-YUV420P streaming texture.")
+        }
+        validateStreamingYuvPlanes(yPlane, yPitch, uPlane, uPitch, vPlane, vPitch, Int32(width), Int32(height))
+        ensureSdl(
+            unsafe {
+                SDL_UpdateYUVTexture(ptr, CPointer<SdlRect>(), yPlane, yPitch, uPlane, uPitch, vPlane, vPitch)
+            },
+            "SDL_UpdateYUVTexture"
+        )
+    }
+
+    /**
+     * Uploads tightly-packed planar IYUV (Y = W*H, U = W*H/4, V = W*H/4) bytes directly to GPU
+     * via SDL_UpdateYUVTexture with zero intermediate RGBA conversion or buffer copy.
+     */
+    public func updateYuv420p(yuv: Array<UInt8>): Unit {
+        ensureOpen()
+        if (!streaming) {
+            throw CuiException("Only a streaming texture can accept pixel updates.")
+        }
+        if (!yuv420p) {
+            throw CuiException("Cannot upload YUV420P planes into a non-YUV420P streaming texture.")
+        }
+        let w = Int32(width)
+        let h = Int32(height)
+        let (ySize, uvSize) = validateStreamingYuvArray(yuv, w, h)
+        let yPitch = w
+        let uvPitch = w / 2
+        unsafe {
+            var borrowed = acquireArrayRawData(yuv)
+            try {
+                let yPtr = borrowed.pointer
+                let uPtr = borrowed.pointer + ySize
+                let vPtr = borrowed.pointer + (ySize + uvSize)
+                updateYuv420p(yPtr, yPitch, uPtr, uvPitch, vPtr, uvPitch)
+            } finally {
+                releaseArrayRawData(borrowed)
+            }
         }
     }
 
@@ -136,7 +197,25 @@ extend Renderer {
         }
         let _ = unsafe { SDL_SetTextureScaleMode(raw, SDL_SCALEMODE_LINEAR) }
         let _ = unsafe { SDL_SetTextureBlendMode(raw, SDL_BLENDMODE_NONE) }
-        try { Texture(raw, streaming: true) }
+        try { Texture(raw, streaming: true, yuv420p: false) }
+        catch (error: Exception) { unsafe { SDL_DestroyTexture(raw) }; throw error }
+    }
+
+    /** Creates an exact-pixel planar IYUV (YUV420P) streaming texture for hardware-accelerated video delivery. */
+    public func createStreamingYuv420pTexture(pixelWidth: Int32, pixelHeight: Int32): Texture {
+        validateStreamingYuvSize(pixelWidth, pixelHeight)
+        if (ptr.isNull()) {
+            throw CuiException("A headless renderer cannot create a streaming texture.")
+        }
+        let raw = unsafe {
+            SDL_CreateTexture(ptr, SDL_PIXELFORMAT_IYUV, SDL_TEXTUREACCESS_STREAMING, pixelWidth, pixelHeight)
+        }
+        if (raw.isNull()) {
+            throw CuiException("SDL_CreateTexture YUV420P streaming failed: ${lastSdlError()}")
+        }
+        let _ = unsafe { SDL_SetTextureScaleMode(raw, SDL_SCALEMODE_LINEAR) }
+        let _ = unsafe { SDL_SetTextureBlendMode(raw, SDL_BLENDMODE_NONE) }
+        try { Texture(raw, streaming: true, yuv420p: true) }
         catch (error: Exception) { unsafe { SDL_DestroyTexture(raw) }; throw error }
     }
 
@@ -331,6 +410,52 @@ internal func validateStreamingSize(width: Int32, height: Int32): Unit {
     if (width <= 0 || height <= 0) {
         throw CuiException("Streaming texture dimensions must be greater than 0.")
     }
+}
+
+internal func validateStreamingYuvSize(width: Int32, height: Int32): Unit {
+    if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0) {
+        throw CuiException("YUV420P streaming texture dimensions must be positive even numbers.")
+    }
+}
+
+internal func validateStreamingYuvPlanes(
+    yPlane: CPointer<UInt8>,
+    yPitch: Int32,
+    uPlane: CPointer<UInt8>,
+    uPitch: Int32,
+    vPlane: CPointer<UInt8>,
+    vPitch: Int32,
+    width: Int32,
+    height: Int32
+): Unit {
+    validateStreamingYuvSize(width, height)
+    if (yPlane.isNull() || uPlane.isNull() || vPlane.isNull()) {
+        throw CuiException("YUV420P streaming texture planes must not be null.")
+    }
+    let uvWidth = width / 2
+    if (yPitch < width || uPitch < uvWidth || vPitch < uvWidth) {
+        throw CuiException("YUV420P streaming texture pitch must cover each plane row.")
+    }
+}
+
+internal func validateStreamingYuvArray(
+    yuv: Array<UInt8>,
+    width: Int32,
+    height: Int32
+): (Int64, Int64) {
+    validateStreamingYuvSize(width, height)
+    let w = Int64(width)
+    let h = Int64(height)
+    if (w > Int64.Max / h) {
+        throw CuiException("YUV420P streaming texture plane byte count overflowed.")
+    }
+    let ySize = w * h
+    let uvSize = (w / 2) * (h / 2)
+    let required = ySize + uvSize * 2
+    if (yuv.size < required) {
+        throw CuiException("YUV420P streaming texture buffer is smaller than W*H*3/2.")
+    }
+    (ySize, uvSize)
 }
 
 internal func validateStreamingPixels(pixels: CPointer<UInt8>, width: Int32, pitch: Int32): Unit {

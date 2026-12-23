@@ -1,6 +1,7 @@
 package sdl
 
 internal let SDL_PIXELFORMAT_RGBA32: UInt32 = UInt32(0x16762004)
+internal let SDL_PIXELFORMAT_IYUV: UInt32 = UInt32(0x56555949)
 
 foreign {
     func SDL_IOFromFile(file: CString, mode: CString): CPointer<Unit>
