@@ -68,6 +68,8 @@ public class DesktopApp {
     private var semanticAccessibility: ?DesktopSemanticAccessibility = None
     private let uiOwnerQueue = UiOwnerQueue()
     private let captureRequest: ?DesktopCaptureRequest
+    // Single-process raw-RGBA recording (CANGHUI_RECORD_PIPE); disabled unless the environment asks.
+    private let recordPipe: DesktopRecordPipe
     // Per-phase frame timing, enabled with `--profile`; None (and zero cost) in a normal run.
     private let profiler: ?FrameProfiler
     // Rev1 stays opt-in while the retained compiler and transactional SDL provider collect live
@@ -168,6 +170,8 @@ public class DesktopApp {
             window.renderer.setVSync(if (wantsVsync) { Int32(1) } else { Int32(0) })
         }
         this.captureRequest = resolvedCapture
+        let initialMetrics = this.window.currentMetrics()
+        this.recordPipe = DesktopRecordPipe.openFromEnv(initialMetrics.pixelWidth, initialMetrics.pixelHeight)
         this.profiler = if (profileEnabled()) {
             Some(FrameProfiler(60))
         } else {
@@ -649,7 +653,7 @@ public class DesktopApp {
             while (!ctx.shouldClose) {
                 let loopStart = window.ticks()
                 var rendered = false
-                let frame = nextFrame(previousTick)
+                let frame = if (recordPipe.enabled) { nextRecordFrame(previousTick) } else { nextFrame(previousTick) }
                 previousTick = frame.elapsedMs
                 ctx.frame = frame
                 let requestedAtStart = ctx.takeFrameRequest(frame.elapsedMs)
@@ -695,6 +699,7 @@ public class DesktopApp {
                     ownerWorkPending || !events.isEmpty() ||
                     debugUiScript.active() ||
                     viewportW != renderedWidth || viewportH != renderedHeight || captureRequest.isSome() ||
+                    recordPipe.enabled ||
                     profiler.isSome() || themeTransition.isSome() || deviceRotationTransition.isSome()
                 let renderRequested = nonStateInvalidation || observedStateGen != lastRenderedGen
                 // A trace child may request one or more proof frames after the UI becomes idle. Those
@@ -816,6 +821,7 @@ public class DesktopApp {
             closeThemeTransition()
             closeDeviceRotationTransition()
             stateStore.clear()
+            let _ = recordPipe.close()
             closeManagedResources()
             window.close()
         } catch (cleanupError: Exception) {
@@ -1432,6 +1438,20 @@ public class DesktopApp {
     // directly and supplies this request through DesktopCaptureRequest's host
     // protocol; the argv parser below remains only for older consumers.
     private func maybeCapture(): Unit {
+        if (recordPipe.enabled) {
+            let rgba = ctx.renderer.captureRgba()
+            let expected = Int64(recordPipe.width) * Int64(recordPipe.height) * 4
+            if (Int64(rgba.size) < expected) {
+                let _ = recordPipe.close()
+                ctx.requestClose()
+            } else {
+                let _ = recordPipe.writeRgbaFrame(rgba)
+                if (recordPipe.shouldExit()) {
+                    let _ = recordPipe.close()
+                    ctx.requestClose()
+                }
+            }
+        }
         match (captureRequest) {
             case Some(request) where frames >= request.settleFrames =>
                 writeDesktopCapture(ctx.renderer, request.path)
@@ -1533,6 +1553,13 @@ public class DesktopApp {
     private func nextFrame(previousTick: UInt64): FrameInfo {
         let currentTick = window.ticks()
         FrameInfo(currentTick, tickDelta(previousTick, currentTick))
+    }
+
+    // Record mode replaces the wall clock with a fixed step, so encoder latency or a
+    // busy host can neither drop frames nor speed the animation timeline up.
+    private func nextRecordFrame(elapsedSoFar: UInt64): FrameInfo {
+        let step = recordPipe.virtualDeltaMs()
+        FrameInfo(elapsedSoFar + step, step)
     }
 
     private func preparePointer(event: UiEvent): Unit {
@@ -1787,7 +1814,19 @@ private func configuredWindow(spec: WindowSpec, metadata: ?AppMetadata, hints: A
     SdlHints.apply(defaultDesktopHints())
     // Application hints are applied last so a host can explicitly restore the platform default.
     SdlHints.apply(hints)
-    SdlWindow(spec, textInput: false)
+    SdlWindow(recordWindowSpec(spec), textInput: false)
+}
+
+// Recording can pin the window size (CANGHUI_RECORD_WIDTH / CANGHUI_RECORD_HEIGHT) so a
+// capture run does not depend on the application's own window spec.
+private func recordWindowSpec(spec: WindowSpec): WindowSpec {
+    let width = recordWindowDimension("CANGHUI_RECORD_WIDTH")
+    let height = recordWindowDimension("CANGHUI_RECORD_HEIGHT")
+    if (width <= 0 || height <= 0) { return spec }
+    WindowSpec(spec.title, width, height, resizable: spec.resizable, highDpi: spec.highDpi,
+        scale: spec.scale, vsync: spec.vsync, supersample: spec.supersample,
+        decorated: spec.decorated, frameless: spec.frameless, cornerRadius: spec.cornerRadius,
+        scaling: spec.scaling, transparent: spec.transparent)
 }
 
 internal func defaultDesktopHints(): Array<SdlHintSetting> {

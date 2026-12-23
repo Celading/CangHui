@@ -21,6 +21,7 @@ import chui.desktop.*
 | [`DesktopApplication`](DesktopApplication.md) | 一个 SDL event pump 下的多窗口 runtime，提供非阻塞 pump/step 与便利 run 循环。 |
 | `ManagedIdlePolicy` | 多窗口循环是否跳过干净一遍的策略。默认不跳过；开启后仍会在有输入、有 owner 工作、请求帧或首帧未画时渲染。单页尚未拆分，见 [retained-rendering](../../../reference/retained-rendering.md)。 |
 | [`DesktopCaptureRequest`](DesktopCaptureRequest.md) | 宿主与框架之间的一次稳定渲染采集请求。 |
+| [`DesktopRecordPipe`](DesktopRecordPipe.md) | 单进程原生内录会话（`CANGHUI_RECORD_PIPE`）：裸 RGBA 帧经管道直写 `ffmpeg`，虚拟固定步长。 |
 
 **接口**
 

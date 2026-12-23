@@ -1,5 +1,8 @@
 # Mobile frame scheduling diagnostics
 
+> Recording: see [native recording](native-recording.zh-CN.md) for `CANGHUI_RECORD_PIPE` and
+> `cuic prntrec`.
+
 `MobileWidgetRuntime` and `UiContext` expose non-consuming scheduling queries and an opt-in,
 bounded diagnostic log so a host can tell why a display tick rendered or was skipped.
 

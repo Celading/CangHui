@@ -2,6 +2,18 @@
 
 本 changelog 只记录开发者可观察的公开变化。
 
+## Unreleased — 原生内录（CANGHUI_RECORD_PIPE / cuic prntrec）
+
+- 桌面宿主层新增单进程原生内录：`CANGHUI_RECORD_PIPE`（输出 MP4 路径）、`CANGHUI_RECORD_FPS`
+  （默认 30，限幅 1..120）、`CANGHUI_RECORD_FRAMES`（默认 FPS*4，限幅 1..36000）。每帧裸 RGBA
+  字节经管道直写 `ffmpeg`（H.264 MP4，零 PNG 落盘），虚拟固定步长 `deltaMs = 1000/FPS`，
+  录满后关闭管道等 `moov` 写完再退出。
+- 新增 `chui.desktop.DesktopRecordPipe`；`sdl.Renderer.captureRgba()` 与 `sdl.Surface.rgbaBytes()`
+  读回紧凑 RGBA32 字节（非 RGBA32 表面先转换，跨驱动一致）。
+- `cuic prntrec --app <exe> --out <file.mp4> [--fps] [--duration|--frames] [-- <app args>]`。
+- POSIX（macOS/Linux）支持；Windows 未接入。`offscreen` 驱动在无 GL 上下文的主机不可用，
+  无头录制请用 `SDL_VIDEODRIVER=dummy`。
+
 ## Unreleased — TextArea SoftWrap 折行缓存与测量
 
 - `TextArea` 的 SoftWrap 视觉行新增按显示修订、布局宽度和字体环境键的有界缓存（每编辑器 4 个宽度）；

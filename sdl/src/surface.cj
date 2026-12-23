@@ -93,6 +93,15 @@ public class Surface <: Resource {
         }
     }
 
+    /**
+     * Copies the surface as tightly packed RGBA32 bytes, top row first, four bytes per
+     * pixel. Empty when the surface has no drawable area.
+     */
+    public func rgbaBytes(): Array<UInt8> {
+        ensureOpen()
+        surfaceRgbaBytes(ptr)
+    }
+
     public func isClosed(): Bool {
         closed
     }

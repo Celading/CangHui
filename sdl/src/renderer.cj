@@ -1557,6 +1557,23 @@ public class Renderer {
         }
     }
 
+    /**
+     * Reads back the current target as tightly packed RGBA32 bytes, top row first, four
+     * bytes per pixel. Returns an empty array for a headless renderer. The bytes come
+     * from the same SDL_RenderReadPixels surface as captureBmp/capturePng; a renderer
+     * format other than RGBA32 is converted first, so callers always receive R,G,B,A
+     * order regardless of the active video driver.
+     */
+    public func captureRgba(): Array<UInt8> {
+        if (ptr.isNull()) { return Array<UInt8>() }
+        let surface = captureSurface()
+        try {
+            surface.rgbaBytes()
+        } finally {
+            surface.close()
+        }
+    }
+
     // Keep the native transition in this managed method, shared by capture and
     // pixel validation. Calling a foreign declaration across the test-package
     // boundary can produce an invalid GC-unwind accessor on Cangjie 1.1.3/macOS.

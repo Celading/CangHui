@@ -420,6 +420,7 @@ public import chui.desktop.DesktopAccessibilityScreenBounds
 @When[os == "Linux"]
 public import chui.desktop.linuxAccessKitAccessibility
 public import chui.desktop.DesktopCaptureRequest
+public import chui.desktop.DesktopRecordPipe
 public import chui.desktop.DesktopWindowSession
 public import chui.desktop.DesktopWindowInputSession
 public import chui.desktop.DesktopWindowStateReceipt

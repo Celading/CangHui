@@ -91,6 +91,7 @@ func runCuicInternal(args: Array<String>, allowProjectScripts: Bool): Int64 {
         return pviewCommand(args, 2)
     }
     if (command == "prntx") { return prntxCommand(args, 2) }
+    if (command == "prntrec") { return prntrecCommand(args, 2) }
     if (command == "shell") {
         return shellCommand(args, 2)
     }
@@ -429,6 +430,7 @@ func helpText(): String {
     "  cuic run [platform] [project|example] [--mode release|debug] [--jobs 1..256] [-- <app-args...>]\n" +
     "  cuic debug [platform] [project|example] [--device <alias>] [--app <bundle>] [--mode <debug|release>] [-- <app args...>]\n" +
     "  cuic prnt [platform] [project|example] [--output <file.bmp|file.png>] [--frames <count>] [--window <semantic-id>] [--device <alias>] [--app <bundle>] [--mode <release|debug>] [-- <app args...>]\n" +
+    "  cuic prntrec [platform] --app <executable> --out <file.mp4> [--fps <1..120>] [--duration <seconds>|--frames <count>] [--width <px>] [--height <px>] [--mode <release|debug>] [--project <dir>] [-- <app args...>]\n" +
     "  cuic clean [project]\n" +
     "  cuic examples\n" +
     "  cuic version\n\n" +
